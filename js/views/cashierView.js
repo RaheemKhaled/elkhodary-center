@@ -10,6 +10,7 @@ import { inventoryService } from '../services/inventoryService.js';
 import { invoiceService } from '../services/invoiceService.js';
 import { financeService } from '../services/financeService.js';
 import { showExpenseModal } from '../components/financeModals.js';
+import { modal } from '../components/modal.js';
 import { suggestionService } from '../services/suggestionService.js';
 import { syncEngine } from '../sync/syncEngine.js';
 import { authService } from '../services/authService.js';
@@ -100,6 +101,9 @@ export const cashierView = {
             </button>
           </div>
         </div>
+
+        <!-- التذاكر المفتوحة: كل عربية في المركز ليها تذكرة باسم العميل -->
+        <div id="cashierTicketTabs" style="display:flex;align-items:center;gap:8px;padding:8px 16px;overflow-x:auto;flex-shrink:0;background:var(--bg-surface);border-bottom:1px solid var(--border-color);"></div>
 
         <!-- شريط تنبيه آخر فاتورة تم حفظها (يظهر تلقائياً ويثبت الفاتورة فوراً للوصول السريع) -->
         <div id="cashierLastSavedBar" style="display:none;background:#064E3B;border:1.5px solid #10B981;padding:8px 16px;margin:8px 16px 0;border-radius:8px;justify-content:space-between;align-items:center;flex-shrink:0;">
@@ -456,6 +460,14 @@ export const cashierView = {
       <datalist id="dlSuspension">${this.suggest.suspension.map(b => `<option value="${b}"></option>`).join('')}</datalist>`);
 
     this.initCashierComponents(container, servicesList, partsList, workersList);
+
+    // التذاكر المفتوحة: رجّع التذكرة النشطة، ولو جاي من عميل معين افتحله تذكرة جديدة
+    await this.ensureTicketsLoaded();
+    if (params && (params.customerId || params.prefillQuery)) this.openNewTicket();
+    const activeTicket = this.getActiveTicket();
+    if (activeTicket?.data) await this.restoreTicket(container, activeTicket.data);
+    this.renderTicketTabs(container);
+    this.bindTicketAutosave(container);
 
     if (params && params.customerId) {
       const profile = await customerService.getCustomerFullProfile(params.customerId);
@@ -984,7 +996,11 @@ export const cashierView = {
       });
     }
 
-    container.querySelector('#btnResetCashierForm').addEventListener('click', () => this.render(container));
+    container.querySelector('#btnResetCashierForm').addEventListener('click', () => {
+      this.saveActiveTicket();
+      this.openNewTicket();
+      this.render(container);
+    });
 
     // تاريخ الفاتورة (النهارده افتراضياً، وممكن يتغير لفاتورة قديمة، مش مسموح بتاريخ في المستقبل)
     const dateInput = container.querySelector('#cashierInvoiceDate');
@@ -1556,7 +1572,9 @@ export const cashierView = {
     // فتح الفاتورة PDF (وحفظها في فولدر الأسبوع على الديسكتوب)
     await invoiceService.deliverNewInvoice(invoiceRecord, preOpenedTab);
 
-    // تذكرة جديدة فاضية للزبون التالي تلقائياً، مع شريط آخر فاتورة للطباعة أو الواتساب
+    // التذكرة دي اتقفلت نهائياً (اتعملها فاتورة)، والتذاكر التانية المفتوحة بتفضل زي ما هي
+    this.removeTicket(this.activeTicketId);
+    this.openNewTicket();
     await this.render(container);
     this.showLastSavedBar(container);
     container.querySelector('#cashierPhoneInput')?.focus();
@@ -1670,6 +1688,201 @@ export const cashierView = {
     const selected = cars.find(c => c.id === this.currentData.car.id);
     if (selected && !norm(selected.plateFull) && (selected.brand || '') === (brand || '') && (selected.model || '') === (model || '')) return selected.id;
     return null;
+  },
+
+  // ===================== التذاكر المفتوحة (كذا عربية في نفس الوقت) =====================
+  // كل تذكرة بتتحفظ على الجهاز، فلو البرنامج اتقفل أو انتقلت لشاشة تانية التذاكر بتفضل زي ما هي
+  TICKETS_KEY: 'cashierOpenTickets',
+
+  async ensureTicketsLoaded() {
+    if (this.tickets) return;
+    const saved = (await db.get('settings', this.TICKETS_KEY))?.value;
+    this.tickets = Array.isArray(saved?.tickets) ? saved.tickets : [];
+    this.activeTicketId = saved?.activeId || null;
+    if (!this.tickets.length) this.openNewTicket(false);
+    if (!this.tickets.some(t => t.id === this.activeTicketId)) this.activeTicketId = this.tickets[0].id;
+  },
+
+  persistTickets() {
+    db.put('settings', { key: this.TICKETS_KEY, value: { tickets: this.tickets, activeId: this.activeTicketId } }, false)
+      .catch(e => console.warn('tickets save:', e));
+  },
+
+  getActiveTicket() {
+    return this.tickets.find(t => t.id === this.activeTicketId) || this.tickets[0];
+  },
+
+  ticketIsEmpty(t) {
+    const d = t?.data;
+    return !d || (!d.customer?.phone && !d.customer?.name && !(d.services || []).length && !(d.parts || []).length);
+  },
+
+  // تذكرة جديدة (أو التذكرة الفاضية الموجودة بالفعل بدل ما نكرر)
+  openNewTicket(persist = true) {
+    const empty = (this.tickets || []).find(t => this.ticketIsEmpty(t));
+    if (empty) {
+      this.activeTicketId = empty.id;
+    } else {
+      const t = { id: 'TKT-' + Date.now().toString(36), openedAt: new Date().toISOString(), data: null };
+      this.tickets = [...(this.tickets || []), t];
+      this.activeTicketId = t.id;
+    }
+    if (persist) this.persistTickets();
+  },
+
+  saveActiveTicket() {
+    const t = this.getActiveTicket();
+    if (!t || !this.currentData) return;
+    t.data = JSON.parse(JSON.stringify(this.currentData));
+    t.updatedAt = new Date().toISOString();
+    this.persistTickets();
+  },
+
+  ticketLabel(t) {
+    const d = t.data || {};
+    return d.customer?.name || d.customer?.phone || 'تذكرة جديدة';
+  },
+
+  ticketTotal(t) {
+    const d = t.data || {};
+    return (d.services || []).reduce((s, x) => s + (Number(x.price) || 0), 0) + (d.parts || []).reduce((s, p) => s + (Number(p.totalPrice) || 0), 0);
+  },
+
+  renderTicketTabs(container) {
+    const bar = container.querySelector('#cashierTicketTabs');
+    if (!bar) return;
+    const esc = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    bar.innerHTML = `
+      <span style="font-size:13px;font-weight:800;color:var(--text-secondary);white-space:nowrap;">🎫 التذاكر المفتوحة (${this.tickets.length}):</span>
+      ${this.tickets.map(t => {
+        const active = t.id === this.activeTicketId;
+        const opened = new Date(t.openedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+        const d = t.data || {};
+        const car = [d.car?.brand, d.car?.model].filter(Boolean).join(' ');
+        return `
+        <div class="ticket-tab" data-ticket-id="${t.id}" title="${esc(this.ticketLabel(t))}${car ? ' — ' + esc(car) : ''}"
+          style="display:flex;align-items:center;gap:8px;padding:5px 8px 5px 12px;border-radius:10px;cursor:pointer;white-space:nowrap;flex-shrink:0;
+          border:2px solid ${active ? '#60A5FA' : 'var(--border-color)'};background:${active ? 'linear-gradient(135deg,#1D4ED8,#2563EB)' : 'var(--bg-surface-elevated)'};">
+          <div style="line-height:1.25;">
+            <div style="font-size:14px;font-weight:900;color:#fff;max-width:170px;overflow:hidden;text-overflow:ellipsis;">${esc(this.ticketLabel(t))}</div>
+            <div style="font-size:11px;color:${active ? '#DBEAFE' : 'var(--text-muted)'};">من ${opened}${car ? ` · ${esc(car)}` : ''} · ${this.ticketTotal(t)} ج</div>
+          </div>
+          <button type="button" class="ticket-close" data-ticket-id="${t.id}" title="قفل التذكرة من غير فاتورة"
+            style="background:rgba(0,0,0,0.25);border:none;color:#fff;border-radius:6px;width:22px;height:22px;font-size:12px;cursor:pointer;">✕</button>
+        </div>`;
+      }).join('')}
+      <button type="button" class="btn btn-success" id="btnNewTicketTab" style="font-size:13px;font-weight:800;min-height:38px;padding:0 12px;flex-shrink:0;">➕ تذكرة جديدة</button>`;
+
+    bar.querySelectorAll('.ticket-tab').forEach(tab => tab.addEventListener('click', (e) => {
+      if (e.target.closest('.ticket-close')) return;
+      if (tab.dataset.ticketId !== this.activeTicketId) this.switchTicket(container, tab.dataset.ticketId);
+    }));
+    bar.querySelectorAll('.ticket-close').forEach(btn => btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeTicketWithConfirm(container, btn.dataset.ticketId);
+    }));
+    bar.querySelector('#btnNewTicketTab')?.addEventListener('click', () => {
+      this.saveActiveTicket();
+      this.openNewTicket();
+      this.render(container);
+    });
+  },
+
+  switchTicket(container, id) {
+    this.saveActiveTicket();
+    this.activeTicketId = id;
+    this.persistTickets();
+    this.render(container);
+  },
+
+  removeTicket(id) {
+    this.tickets = this.tickets.filter(t => t.id !== id);
+    if (!this.tickets.length) this.openNewTicket(false);
+    if (!this.tickets.some(t => t.id === this.activeTicketId)) this.activeTicketId = this.tickets[this.tickets.length - 1].id;
+    this.persistTickets();
+  },
+
+  async closeTicketWithConfirm(container, id) {
+    if (id === this.activeTicketId) this.saveActiveTicket();
+    const t = this.tickets.find(x => x.id === id);
+    if (!t) return;
+    if (!this.ticketIsEmpty(t)) {
+      const ok = await modal.confirm({
+        title: 'قفل التذكرة',
+        message: `تذكرة "${this.ticketLabel(t)}" هتتقفل وتتمسح من غير ما تتعمل فاتورة. متأكد؟`,
+        confirmText: 'أيوه، اقفلها',
+        cancelText: 'لأ',
+        type: 'danger'
+      });
+      if (!ok) return;
+    }
+    this.removeTicket(id);
+    this.render(container);
+  },
+
+  // رجوع بيانات تذكرة محفوظة للشاشة
+  async restoreTicket(container, data) {
+    const snap = JSON.parse(JSON.stringify(data));
+    const set = (id, v) => { const el = container.querySelector('#' + id); if (el) el.value = v ?? ''; };
+    if (snap.customer?.id) {
+      const profile = await customerService.getCustomerFullProfile(snap.customer.id);
+      if (profile) {
+        this.applyReturningCustomer(container, profile);
+        if (this.customerCars?.length) this.selectCustomerCar(container, snap.car?.id || '');
+      }
+    }
+    this.currentData = JSON.parse(JSON.stringify(snap));
+    const d = this.currentData;
+    if (!d.customer?.id) {
+      set('cashierPhoneInput', d.customer?.phone);
+      set('cashierNameInput', d.customer?.name);
+    }
+    set('cashierCarBrand', d.car?.brand);
+    set('cashierCarModel', d.car?.model);
+    this.platePicker?.setValues(d.car?.plateLetters || '', d.car?.plateNumbers || '', d.car?.plateType || 'private');
+    this.currentData = JSON.parse(JSON.stringify(snap)); // setValues بيحدّث البيانات: نرجّع النسخة المحفوظة زي ما هي
+    set('cashierCarProblem', this.currentData.carProblem);
+    set('cashierNextService', this.currentData.nextService);
+    if (this.currentData.invoiceDate) {
+      set('cashierInvoiceDate', this.currentData.invoiceDate);
+      const badge = container.querySelector('#cashierBackdateBadge');
+      if (badge) badge.style.display = this.currentData.invoiceDate !== this.todayLocal() ? 'inline-block' : 'none';
+    }
+    const ids = new Set((this.currentData.services || []).map(s => s.id));
+    container.querySelector('#tileAlignFront')?.classList.toggle('active', ids.has('SRV-ALIGN-FRONT'));
+    container.querySelector('#tileAlignRear')?.classList.toggle('active', ids.has('SRV-ALIGN-REAR'));
+    container.querySelector('#tileAlignFull')?.classList.toggle('active', ids.has('SRV-ALIGN-FULL'));
+    const workerIds = new Set((this.currentData.workers || []).map(w => w.id));
+    container.querySelectorAll('.cashier-worker-chip').forEach(chip => {
+      const on = workerIds.has(chip.dataset.workerId);
+      chip.classList.toggle('selected', on);
+      chip.style.borderColor = on ? '#10B981' : '';
+      chip.style.background = on ? 'rgba(16, 185, 129, 0.25)' : '';
+      const icon = chip.querySelector('.worker-check-icon');
+      if (icon) icon.textContent = on ? '✅' : '⬜';
+    });
+    this.refreshModelSuggestions(container);
+    this.renderCashierAddedItemsList(container);
+    this.recalculateCashierTotals(container);
+  },
+
+  // أي تعديل في الشاشة بيتحفظ في التذكرة المفتوحة لوحده
+  bindTicketAutosave(container) {
+    if (container._ticketAutosaveBound) return;
+    container._ticketAutosaveBound = true;
+    let timer;
+    const handler = () => {
+      if (!container.querySelector('.cashier-screen')) return; // شاشة تانية مفتوحة
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        this.saveActiveTicket();
+        this.renderTicketTabs(container);
+      }, 400);
+    };
+    ['input', 'change', 'click'].forEach(ev => container.addEventListener(ev, (e) => {
+      if (e.target.closest && e.target.closest('#cashierTicketTabs')) return;
+      handler();
+    }));
   },
 
   // إظهار عدد فواتير العميل السابقة بجانب بياناته (والضغط عليه يفتح سجله)
