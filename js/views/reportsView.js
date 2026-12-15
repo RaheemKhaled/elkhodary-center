@@ -332,7 +332,11 @@ export const reportsView = {
     }));
     container.querySelectorAll('.btn-rep-collect').forEach(btn => btn.addEventListener('click', async () => {
       const inv = this.debtInvoices?.get(btn.dataset.invId);
-      if (inv) showCollectDebtModal(inv, () => this.render(container, this.period));
+      if (inv) showCollectDebtModal(inv, async (updated) => {
+        this.render(container, this.period);
+        const { invoiceService } = await import('../services/invoiceService.js');
+        invoiceService.afterDebtCollected(updated);
+      });
     }));
   }
 };

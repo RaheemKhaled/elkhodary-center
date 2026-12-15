@@ -698,16 +698,68 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
   },
 
   // فتح PDF فاتورة قديمة: لو الملف موجود يفتح، لو مش موجود يتعمل من جديد
+  // فتح PDF أي فاتورة: بيتعمل من جديد كل مرة من آخر بيانات (لو اتسدد آجل بيظهر بحالته الجديدة)
   async openInvoicePdf(invoice) {
     if (!this.isDesktop()) return this.openInvoiceDigitalView(invoice, 'standard');
     const stored = (await db.get('maintenance', invoice.id)) || invoice;
-    if (stored.pdfPath && await window.desktopAPI.openPdf(stored.pdfPath)) return;
     try {
       await this.saveInvoicePdf(stored, { open: true });
     } catch (err) {
       toast.error(`تعذر فتح ملف PDF: ${err.message}`);
       return this.openInvoiceDigitalView(stored, 'standard');
     }
+  },
+
+  // معاينة الفاتورة على الشاشة قبل التأكيد (بدون حفظ) أو لأي فاتورة محفوظة
+  async previewInvoice(invoice, { draft = false, actions = [] } = {}) {
+    const meta = await this.getCenterMeta(invoice);
+    let html = this.buildInvoiceHtml(invoice, 'standard', meta);
+    // في المعاينة بنشيل شريط أزرار الفاتورة، وفي المسودة بنكتب "معاينة" واضحة
+    const extraCss = `<style>.toolbar{display:none !important}${draft ? `
+      .sheet{position:relative}
+      .sheet::before{content:'معاينة — لسه متأكدتش';position:absolute;top:42%;left:50%;transform:translate(-50%,-50%) rotate(-24deg);
+        font-size:64px;font-weight:900;color:rgba(185,28,28,0.12);white-space:nowrap;pointer-events:none;z-index:5}` : ''}</style>`;
+    html = html.replace('</head>', extraCss + '</head>');
+
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay active';
+    overlay.style.zIndex = '3000';
+    overlay.innerHTML = `
+      <div style="width:min(980px,96vw);height:94vh;display:flex;flex-direction:column;background:var(--bg-surface);border:1px solid var(--border-color);border-radius:14px;overflow:hidden;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border-color);flex-wrap:wrap;">
+          <div style="font-size:18px;font-weight:900;color:#fff;">${draft ? '👁️ معاينة الفاتورة (لسه متأكدتش)' : `📄 فاتورة ${invoice.id}`}</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${actions.map((a, i) => `<button type="button" class="btn ${a.className || 'btn-secondary'} pv-action" data-i="${i}" style="min-height:40px;font-weight:800;">${a.label}</button>`).join('')}
+            <button type="button" class="btn btn-secondary" id="pvClose" style="min-height:40px;font-weight:800;">✕ إغلاق</button>
+          </div>
+        </div>
+        <iframe id="pvFrame" style="flex:1;width:100%;border:0;background:#E2E8F0;"></iframe>
+      </div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('#pvFrame').srcdoc = html;
+    const close = () => overlay.remove();
+    overlay.querySelector('#pvClose').addEventListener('click', close);
+    overlay.querySelectorAll('.pv-action').forEach(b => b.addEventListener('click', async () => {
+      const a = actions[Number(b.dataset.i)];
+      if (a.closeFirst !== false) close();
+      await a.onClick();
+    }));
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    return overlay;
+  },
+
+  // بعد تحصيل آجل: نحدّث ملف الـ PDF بالحالة الجديدة ونعرض فتح/طباعة
+  async afterDebtCollected(updated) {
+    if (this.isDesktop()) {
+      try { await this.saveInvoicePdf(updated, { open: false }); } catch (e) { console.warn('pdf refresh:', e); }
+    }
+    return this.previewInvoice(updated, {
+      actions: [
+        { label: '🖨️ طباعة', className: 'btn-primary', onClick: () => this.printInvoice(updated, 'standard') },
+        { label: '📄 فتح PDF', className: 'btn-success', onClick: () => this.openInvoicePdf(updated) },
+        { label: '📱 واتساب', onClick: () => this.sendWhatsApp(updated), closeFirst: false }
+      ]
+    });
   },
 
   // تصميم الفاتورة الموحد (فتح PDF + الطباعة): هيدر وفوتر ثابتين في كل صفحة، جدول بكورنرات مدورة،
@@ -1506,7 +1558,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
       }));
       results.querySelectorAll('.btn-hist-collect').forEach(btn => btn.addEventListener('click', () => {
         const target = byId(btn.dataset.invId);
-        if (target) showCollectDebtModal(target, () => run());
+        if (target) showCollectDebtModal(target, (updated) => { run(); this.afterDebtCollected(updated); });
       }));
       results.querySelectorAll('.btn-hist-print').forEach(btn => btn.addEventListener('click', async () => {
         const target = byId(btn.dataset.invId);
@@ -1638,6 +1690,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
           </div>
           <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
             <button type="button" class="btn btn-primary" data-act="pdf" data-inv-id="${inv.id}" style="padding: 6px 14px; font-size: 13.5px; min-height: 38px; font-weight: 800; background: linear-gradient(135deg, #2563EB, #1D4ED8);">📄 فتح PDF</button>
+            <button type="button" class="btn btn-secondary" data-act="preview" data-inv-id="${inv.id}" style="padding: 6px 10px; font-size: 13px; min-height: 38px;" title="معاينة على الشاشة">👁️</button>
             <button type="button" class="btn btn-secondary" data-act="print" data-inv-id="${inv.id}" style="padding: 6px 10px; font-size: 13px; min-height: 38px;">🖨️ طباعة</button>
             <button type="button" class="btn btn-secondary" data-act="thermal" data-inv-id="${inv.id}" style="padding: 6px 10px; font-size: 13px; min-height: 38px;">🧾 بون</button>
             <button type="button" class="btn btn-secondary" data-act="wa" data-inv-id="${inv.id}" style="padding: 6px 10px; font-size: 14px; min-height: 38px;" title="إرسال واتساب">📱</button>
@@ -1697,7 +1750,13 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
       if (act === 'pdf') {
         btn.disabled = true;
         try { await this.openInvoicePdf(inv); } finally { btn.disabled = false; }
-      } else if (act === 'print') await this.printInvoice(inv, 'standard');
+      } else if (act === 'preview') await this.previewInvoice((await db.get('maintenance', inv.id)) || inv, {
+        actions: [
+          { label: '🖨️ طباعة', className: 'btn-primary', onClick: () => this.printInvoice(inv, 'standard') },
+          { label: '📄 فتح PDF', className: 'btn-success', onClick: () => this.openInvoicePdf(inv) }
+        ]
+      });
+      else if (act === 'print') await this.printInvoice((await db.get('maintenance', inv.id)) || inv, 'standard');
       else if (act === 'thermal') await this.printInvoice(inv, 'thermal');
       else if (act === 'wa') this.sendWhatsApp(inv);
       else if (act === 'delete') {
@@ -1722,6 +1781,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
       else if (act === 'collect') showCollectDebtModal(inv, (updated) => {
         Object.assign(inv, updated);
         apply();
+        this.afterDebtCollected(updated);
       });
     });
 

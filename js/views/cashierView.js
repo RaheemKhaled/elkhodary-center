@@ -1160,6 +1160,9 @@ export const cashierView = {
           <button type="button" class="btn btn-secondary" id="btnCancelCheckout" style="flex:1;min-height:46px;font-size:14px;">
             تراجع وتعديل
           </button>
+          <button type="button" class="btn btn-primary" id="btnPreviewInvoice" style="flex:1.3;min-height:46px;font-size:15px;font-weight:800;">
+            👁️ معاينة الفاتورة
+          </button>
           <button type="button" class="btn btn-success" id="btnConfirmAndPrintInvoice" style="flex:2;min-height:46px;font-size:16px;font-weight:700;gap:8px;">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
             <span>تأكيد وطباعة الفاتورة</span>
@@ -1231,6 +1234,15 @@ export const cashierView = {
     overlay.querySelector('#btnCancelCheckout').addEventListener('click', closeModal);
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) closeModal();
+    });
+
+    // معاينة للعميل قبل التأكيد (مش بتحفظ حاجة)
+    overlay.querySelector('#btnPreviewInvoice').addEventListener('click', () => {
+      updateModalCalculations();
+      invoiceService.previewInvoice(this.buildDraftInvoice(container), {
+        draft: true,
+        actions: [{ label: '✅ تمام، رجوع للتأكيد', className: 'btn-success', onClick: () => {} }]
+      });
     });
 
     const confirmBtn = overlay.querySelector('#btnConfirmAndPrintInvoice');
@@ -1883,6 +1895,32 @@ export const cashierView = {
       if (e.target.closest && e.target.closest('#cashierTicketTabs')) return;
       handler();
     }));
+  },
+
+  // نسخة مؤقتة من الفاتورة للمعاينة (نفس حسابات الحفظ بالظبط، من غير ما تتسجل)
+  buildDraftInvoice(container) {
+    const d = this.currentData;
+    const plate = this.platePicker?.getValue() || {};
+    const subTotal = d.services.reduce((s, x) => s + (Number(x.price) || 0), 0) + d.parts.reduce((s, p) => s + (Number(p.totalPrice) || 0), 0);
+    const discountAmount = Number(d.discountValue) || 0;
+    const netTotal = Math.max(0, subTotal - discountAmount);
+    const cash = Number(d.cashAmount) || 0, vodafone = Number(d.vodafoneCashAmount) || 0, insta = Number(d.instaPayAmount) || 0;
+    const totalPaid = cash + vodafone + insta;
+    const brand = container.querySelector('#cashierCarBrand')?.value.trim() || d.car.brand || '';
+    const model = container.querySelector('#cashierCarModel')?.value.trim() || d.car.model || '';
+    return {
+      id: 'معاينة',
+      customerName: d.customer.name || container.querySelector('#cashierNameInput')?.value.trim() || '',
+      customerPhone: d.customer.phone || container.querySelector('#cashierPhoneInput')?.value.trim() || '',
+      carInfo: `${brand} ${model}`.trim(),
+      plateLetters: plate.letters || '', plateNumbers: plate.numbers || '', plateFull: plate.plateFull || '',
+      problem: d.carProblem || '', futureNeeds: d.nextService || '',
+      services: d.services, parts: d.parts, workers: d.workers.map(w => w.name),
+      subTotal, discountAmount, netTotal,
+      cashAmount: cash, vodafoneCashAmount: vodafone, instaPayAmount: insta,
+      totalPaid, remainingBalance: Math.max(0, netTotal - totalPaid), payments: [],
+      date: this.invoiceDateIso()
+    };
   },
 
   // إظهار عدد فواتير العميل السابقة بجانب بياناته (والضغط عليه يفتح سجله)
