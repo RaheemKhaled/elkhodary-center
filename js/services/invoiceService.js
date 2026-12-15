@@ -292,7 +292,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
       db.get('settings', 'centerPhone'),
       db.get('settings', 'centerAddress')
     ]);
-    const centerName = centerNameSetting?.value || 'المركز - صيانة السيارات وضبط الزوايا';
+    const centerName = centerNameSetting?.value || 'مركز خالد الخضري لصيانة السيارات';
     const centerPhone = centerPhoneSetting?.value || '';
     const centerAddress = centerAddressSetting?.value || '';
 
@@ -582,7 +582,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
     ]);
 
     const meta = {
-      centerName: centerNameSetting?.value || 'المركز - صيانة السيارات وضبط الزوايا',
+      centerName: centerNameSetting?.value || 'مركز خالد الخضري لصيانة السيارات',
       centerPhone: centerPhoneSetting?.value || '',
       centerAddress: centerAddressSetting?.value || '',
       waUrl: this.generateWhatsAppShareUrl(invoice)
@@ -645,6 +645,20 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
     return Boolean(window.desktopAPI && window.desktopAPI.isDesktop);
   },
 
+  // لوجوهات المركز كـ data URL عشان تظهر في الـ PDF والطباعة والمعاينة
+  async getLogos() {
+    if (this._logos) return this._logos;
+    const toDataUrl = async (url) => {
+      try {
+        const blob = await (await fetch(url)).blob();
+        return await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => res(''); r.readAsDataURL(blob); });
+      } catch (e) { return ''; }
+    };
+    const [khodary, elhaj] = await Promise.all([toDataUrl('./icons/logo-khodary.png'), toDataUrl('./icons/logo-elhaj.png')]);
+    this._logos = { khodary, elhaj };
+    return this._logos;
+  },
+
   async getCenterMeta(invoice) {
     const [centerNameSetting, centerPhoneSetting, centerAddressSetting] = await Promise.all([
       db.get('settings', 'centerName'),
@@ -652,9 +666,11 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
       db.get('settings', 'centerAddress')
     ]);
     return {
-      centerName: centerNameSetting?.value || 'المركز - صيانة السيارات وضبط الزوايا',
+      centerName: centerNameSetting?.value || 'مركز خالد الخضري لصيانة السيارات',
       centerPhone: centerPhoneSetting?.value || '',
       centerAddress: centerAddressSetting?.value || '',
+      centerServices: 'ضبط زوايا • ترصيص • عفشة',
+      logos: await this.getLogos(),
       waUrl: this.generateWhatsAppShareUrl(invoice)
     };
   },
@@ -802,14 +818,20 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
     const header = `
       <div class="hdr">
         <div class="hdr-main">
-          <div class="center-name">${esc(meta.centerName || 'المركز')}</div>
-          <div class="center-sub">صيانة السيارات وضبط الزوايا والعفشة</div>
-          <div class="center-contact">${esc(meta.centerAddress || '')}${meta.centerAddress && meta.centerPhone ? ' &nbsp;|&nbsp; ' : ''}${meta.centerPhone ? `تليفون: <span dir="ltr">${esc(meta.centerPhone)}</span>` : ''}</div>
+          ${meta.logos?.khodary ? `<img class="logo-main" src="${meta.logos.khodary}" alt="">` : ''}
+          <div style="min-width:0;">
+            <div class="center-name">${esc(meta.centerName || 'مركز خالد الخضري لصيانة السيارات')}</div>
+            <div class="center-sub">${esc(meta.centerServices || 'ضبط زوايا • ترصيص • عفشة')}</div>
+            <div class="center-contact">${esc(meta.centerAddress || '')}${meta.centerAddress && meta.centerPhone ? ' &nbsp;|&nbsp; ' : ''}${meta.centerPhone ? `تليفون: <span dir="ltr">${esc(meta.centerPhone)}</span>` : ''}</div>
+          </div>
         </div>
+        <div class="hdr-side">
+        ${meta.logos?.elhaj ? `<img class="logo-haj" src="${meta.logos.elhaj}" alt="">` : ''}
         <div class="inv-box">
           <div class="inv-title">فاتورة صيانة</div>
           <div class="inv-no" dir="ltr">${esc(invoice.id)}</div>
           <div class="inv-date">${dateText} — ${timeText}</div>
+        </div>
         </div>
       </div>`;
 
@@ -896,10 +918,14 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
   .page { width: 100%; border-collapse: collapse; }
   .page > thead td, .page > tfoot td, .page > tbody > tr > td { padding: 0 12mm; }
   .hdr { display: flex; justify-content: space-between; align-items: stretch; gap: 14px; padding: 9mm 0 5mm; border-bottom: 3px solid var(--navy); }
-  .center-name { font-size: 25px; font-weight: 900; color: var(--navy); line-height: 1.2; }
+  .hdr-main { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+  .hdr-side { display: flex; align-items: stretch; gap: 8px; flex-shrink: 0; }
+  .logo-main { height: 17mm; width: auto; margin-bottom: 2px; }
+  .logo-haj { height: 23mm; width: auto; border-radius: 10px; }
+  .center-name { font-size: 16px; font-weight: 900; color: var(--navy); line-height: 1.3; white-space: nowrap; }
   .center-sub { font-size: 13px; font-weight: 700; color: var(--blue); margin-top: 2px; }
   .center-contact { font-size: 12px; color: var(--muted); margin-top: 4px; }
-  .inv-box { min-width: 58mm; background: linear-gradient(135deg, var(--navy), var(--blue)); color: #fff; border-radius: 12px; padding: 8px 14px; text-align: center; }
+  .inv-box { min-width: 46mm; background: linear-gradient(135deg, var(--navy), var(--blue)); color: #fff; border-radius: 12px; padding: 8px 14px; text-align: center; }
   .inv-title { font-size: 13px; font-weight: 700; opacity: .9; } .inv-no { font-size: 15px; font-weight: 900; letter-spacing: .5px; margin: 2px 0; } .inv-date { font-size: 11.5px; opacity: .9; }
   .ftr-space { height: 16mm; }
   .ftr { display: flex; justify-content: space-between; gap: 10px; font-size: 11.5px; color: var(--muted); border-top: 2px solid var(--navy); padding: 3mm 0 6mm; }

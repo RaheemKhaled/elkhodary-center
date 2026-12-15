@@ -4,7 +4,7 @@
  * تضمن تحميل أحدث التعديلات فوراً وتعمل بكفاءة تامة عند انقطاع الاتصال
  */
 
-const CACHE_NAME = 'almarkaz-cache-v38';
+const CACHE_NAME = 'almarkaz-cache-v39';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -15,6 +15,8 @@ const ASSETS_TO_CACHE = [
   './css/print.css',
   './js/app.js',
   './js/config.js',
+  './icons/logo-khodary.png',
+  './icons/logo-elhaj.png',
   './js/services/localBackupService.js',
   './js/services/financeService.js',
   './js/services/suggestionService.js',

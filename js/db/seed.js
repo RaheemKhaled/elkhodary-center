@@ -165,6 +165,12 @@ export async function seedDatabaseIfEmpty() {
   // الخدمات السريعة (زوايا/ترصيص/كاوتش) بأسعار قابلة للتعديل
   await ensureQuickServices();
 
+  // اسم المركز على الفواتير (مرة واحدة على كل جهاز، والمدير يقدر يغيّره بعد كده من الإعدادات)
+  if (!(await db.get('settings', 'centerName_v2'))?.value) {
+    await db.put('settings', { key: 'centerName', value: 'مركز خالد الخضري لصيانة السيارات' }, false);
+    await db.put('settings', { key: 'centerName_v2', value: true }, false);
+  }
+
   // إعدادات أساسية فاضية لو مش موجودة
   const defaults = {
     centerName: '',
