@@ -669,7 +669,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
       centerName: centerNameSetting?.value || 'مركز خالد الخضري لصيانة السيارات',
       centerPhone: centerPhoneSetting?.value || '',
       centerAddress: centerAddressSetting?.value || '',
-      centerServices: 'ضبط زوايا • ترصيص • عفشة',
+      centerServices: 'ضبط زوايا - ترصيص - عفشة',
       logos: await this.getLogos(),
       waUrl: this.generateWhatsAppShareUrl(invoice)
     };
@@ -817,21 +817,18 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
 
     const header = `
       <div class="hdr">
-        <div class="hdr-main">
-          ${meta.logos?.khodary ? `<img class="logo-main" src="${meta.logos.khodary}" alt="">` : ''}
-          <div style="min-width:0;">
-            <div class="center-name">${esc(meta.centerName || 'مركز خالد الخضري لصيانة السيارات')}</div>
-            <div class="center-sub">${esc(meta.centerServices || 'ضبط زوايا • ترصيص • عفشة')}</div>
-            <div class="center-contact">${esc(meta.centerAddress || '')}${meta.centerAddress && meta.centerPhone ? ' &nbsp;|&nbsp; ' : ''}${meta.centerPhone ? `تليفون: <span dir="ltr">${esc(meta.centerPhone)}</span>` : ''}</div>
+        <div class="hdr-cards">
+          <div class="hcard hcard-logo">${meta.logos?.khodary ? `<img src="${meta.logos.khodary}" alt="">` : `<strong>${esc(meta.centerName || '')}</strong>`}</div>
+          ${meta.logos?.elhaj ? `<div class="hcard hcard-haj"><img src="${meta.logos.elhaj}" alt=""></div>` : ''}
+          <div class="hcard inv-box">
+            <div class="inv-title">فاتورة صيانة</div>
+            <div class="inv-no" dir="ltr">${esc(invoice.id)}</div>
+            <div class="inv-date">${dateText} — ${timeText}</div>
           </div>
         </div>
-        <div class="hdr-side">
-        ${meta.logos?.elhaj ? `<img class="logo-haj" src="${meta.logos.elhaj}" alt="">` : ''}
-        <div class="inv-box">
-          <div class="inv-title">فاتورة صيانة</div>
-          <div class="inv-no" dir="ltr">${esc(invoice.id)}</div>
-          <div class="inv-date">${dateText} — ${timeText}</div>
-        </div>
+        <div class="hdr-line">
+          <span><span class="center-name">${esc(meta.centerName || 'مركز خالد الخضري لصيانة السيارات')}</span> <span class="center-sub">(${esc(meta.centerServices || 'ضبط زوايا - ترصيص - عفشة')})</span></span>
+          <span class="center-contact">${esc(meta.centerAddress || '')}${meta.centerAddress && meta.centerPhone ? ' | ' : ''}${meta.centerPhone ? `<span dir="ltr">${esc(meta.centerPhone)}</span>` : ''}</span>
         </div>
       </div>`;
 
@@ -917,15 +914,18 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
   .sheet { width: 210mm; min-height: 297mm; margin: 14px auto; background: #fff; box-shadow: 0 10px 30px rgba(15,42,74,0.18); }
   .page { width: 100%; border-collapse: collapse; }
   .page > thead td, .page > tfoot td, .page > tbody > tr > td { padding: 0 12mm; }
-  .hdr { display: flex; justify-content: space-between; align-items: stretch; gap: 14px; padding: 9mm 0 5mm; border-bottom: 3px solid var(--navy); }
-  .hdr-main { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
-  .hdr-side { display: flex; align-items: stretch; gap: 8px; flex-shrink: 0; }
-  .logo-main { height: 17mm; width: auto; margin-bottom: 2px; }
-  .logo-haj { height: 23mm; width: auto; border-radius: 10px; }
-  .center-name { font-size: 16px; font-weight: 900; color: var(--navy); line-height: 1.3; white-space: nowrap; }
-  .center-sub { font-size: 13px; font-weight: 700; color: var(--blue); margin-top: 2px; }
-  .center-contact { font-size: 12px; color: var(--muted); margin-top: 4px; }
-  .inv-box { min-width: 46mm; background: linear-gradient(135deg, var(--navy), var(--blue)); color: #fff; border-radius: 12px; padding: 8px 14px; text-align: center; }
+  .hdr { padding: 8mm 0 3mm; border-bottom: 3px solid var(--navy); }
+  .hdr-cards { display: flex; gap: 4mm; }
+  .hcard { flex: 1 1 0; min-width: 0; height: 26mm; border-radius: 12px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .hcard-logo { border: 1.5px solid var(--line); background: #fff; }
+  .hcard-logo img { width: 86%; height: auto; }
+  .hcard-haj { background: #011DC5; }
+  .hcard-haj img { height: 100%; width: auto; }
+  .hdr-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 3mm; white-space: nowrap; }
+  .center-name { font-size: 15px; font-weight: 900; color: var(--navy); }
+  .center-sub { font-size: 13px; font-weight: 800; color: var(--blue); }
+  .center-contact { font-size: 13px; font-weight: 700; color: var(--muted); }
+  .inv-box { flex-direction: column; background: linear-gradient(135deg, var(--navy), var(--blue)); color: #fff; padding: 6px 10px; text-align: center; }
   .inv-title { font-size: 13px; font-weight: 700; opacity: .9; } .inv-no { font-size: 15px; font-weight: 900; letter-spacing: .5px; margin: 2px 0; } .inv-date { font-size: 11.5px; opacity: .9; }
   .ftr-space { height: 16mm; }
   .ftr { display: flex; justify-content: space-between; gap: 10px; font-size: 11.5px; color: var(--muted); border-top: 2px solid var(--navy); padding: 3mm 0 6mm; }
