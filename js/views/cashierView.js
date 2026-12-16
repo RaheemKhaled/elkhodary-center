@@ -5,7 +5,7 @@
  */
 
 import { db } from '../db/indexeddb.js';
-import { customerService } from '../services/customerService.js';
+import { customerService, SATISFACTION } from '../services/customerService.js';
 import { inventoryService } from '../services/inventoryService.js';
 import { invoiceService } from '../services/invoiceService.js';
 import { financeService } from '../services/financeService.js';
@@ -52,6 +52,9 @@ export const cashierView = {
       car: { id: null, brand: '', model: '', plateLetters: '', plateNumbers: '', plateFull: '', plateType: 'private' },
       carProblem: '',
       nextService: '',
+      followUpDate: '',
+      customerNotes: '',
+      satisfaction: '',
       suspensionNote: '',
       services: [],
       parts: [],
@@ -175,9 +178,18 @@ export const cashierView = {
                 ${this.suggest.topProblems.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">${this.suggest.topProblems.map(t => `<button type="button" class="btn btn-secondary quick-problem" data-text="${t.replace(/"/g, '&quot;')}" style="font-size:11.5px;min-height:26px;height:26px;padding:0 8px;border-radius:13px;">${t}</button>`).join('')}</div>` : ''}
               </div>
               <div>
-                <label class="form-label" for="cashierNextService" style="font-size:13px;margin-bottom:3px;color:var(--text-secondary);">توصية الصيانة القادمة:</label>
-                <input type="text" id="cashierNextService" class="form-control" list="dlNextService" autocomplete="off" placeholder="تغيير تيل بعد 5000 كم..." style="min-height:38px;font-size:13px;">
+                <label class="form-label" for="cashierNextService" style="font-size:13px;margin-bottom:3px;color:var(--text-secondary);">توصية الصيانة القادمة + 📅 تاريخ المتابعة (هيوصلك إيميل في اليوم ده):</label>
+                <div style="display:flex;gap:6px;">
+                  <input type="text" id="cashierNextService" class="form-control" list="dlNextService" autocomplete="off" placeholder="تغيير تيل بعد 5000 كم..." style="min-height:38px;font-size:13px;flex:1;">
+                  <input type="date" id="cashierFollowUpDate" class="form-control" min="${this.todayLocal()}" title="يوم المتابعة: هيوصلك إيميل يفكرك بالعميل" style="min-height:38px;width:150px;font-size:13px;direction:ltr;">
+                </div>
               </div>
+            </div>
+
+            <!-- ملاحظات خاصة عن العميل (مش بتظهر في الفاتورة) -->
+            <div style="margin-bottom:10px;">
+              <label class="form-label" for="cashierCustomerNotes" style="font-size:13px;margin-bottom:3px;color:var(--text-secondary);">📝 ملاحظات خاصة عن العميل (مش بتظهر في الفاتورة):</label>
+              <input type="text" id="cashierCustomerNotes" class="form-control" autocomplete="off" placeholder="مثال: شغال أوبر، دكتور أسنان، بيحب يستلم العربية بدري..." style="min-height:38px;font-size:13px;background:rgba(139,92,246,0.08);border-color:rgba(139,92,246,0.45);">
             </div>
 
             <!-- منتقي اللوحة المصرية -->
@@ -426,6 +438,21 @@ export const cashierView = {
             </div>
           </div>
 
+          <!-- رأي العميل (للمتابعة، مش بيظهر في الفاتورة) -->
+          <div class="card" style="padding:12px;flex-shrink:0;" id="cashierSatisfactionCard">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <h2 class="card-title" style="font-size:15px;margin:0;">رأي العميل</h2>
+              <span style="font-size:12px;color:var(--text-muted);">للمتابعة بس، مش بيظهر في الفاتورة</span>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              ${Object.entries(SATISFACTION).map(([k, v]) => `
+                <button type="button" class="btn btn-secondary sat-chip" data-sat="${k}" data-color="${v.color}"
+                  style="min-height:40px;font-size:14px;font-weight:800;padding:4px 14px;border-radius:20px;display:inline-flex;align-items:center;gap:6px;">
+                  <span style="font-size:20px;">${v.icon}</span><span>${v.label}</span>
+                </button>`).join('')}
+            </div>
+          </div>
+
           <!-- 4. شريط الإجراءات السفلي (زر فتح نافذة ملخص الحساب والطباعة) -->
           <div class="card" style="padding:14px;display:flex;justify-content:space-between;align-items:center;background:var(--bg-surface-elevated);border-color:var(--border-color);position:sticky;bottom:0;z-index:20;box-shadow:var(--shadow-md);">
             <div style="display:flex;align-items:center;gap:16px;">
@@ -586,6 +613,12 @@ export const cashierView = {
     // 3. حقول المشكلة والصيانة القادمة
     container.querySelector('#cashierCarProblem')?.addEventListener('input', e => { this.currentData.carProblem = e.target.value.trim(); });
     container.querySelector('#cashierNextService')?.addEventListener('input', e => { this.currentData.nextService = e.target.value.trim(); });
+    container.querySelector('#cashierFollowUpDate')?.addEventListener('change', e => { this.currentData.followUpDate = e.target.value; });
+    container.querySelector('#cashierCustomerNotes')?.addEventListener('input', e => { this.currentData.customerNotes = e.target.value; });
+    container.querySelectorAll('.sat-chip').forEach(chip => chip.addEventListener('click', () => {
+      this.currentData.satisfaction = this.currentData.satisfaction === chip.dataset.sat ? '' : chip.dataset.sat;
+      this.paintSatisfaction(container);
+    }));
 
     // 4. الماركة والموديل
     container.querySelector('#cashierCarBrand').addEventListener('input', e => { this.currentData.car.brand = e.target.value; this.refreshModelSuggestions(container); });
@@ -1503,6 +1536,8 @@ export const cashierView = {
       customerId: this.currentData.customer.id,
       name: this.currentData.customer.id ? (this.currentData.customer.name || name) : name,
       phone,
+      notes: this.currentData.customerNotes ?? undefined,
+      lastSatisfaction: this.currentData.satisfaction || undefined,
       carId: this.currentData.customer.id ? this.resolveCarId(this.platePicker.getValue().plateFull, brandVal, modelVal) : null,
       brand: brandInput.value.trim(),
       model: modelInput.value.trim() || '',
@@ -1542,6 +1577,8 @@ export const cashierView = {
       plateLetters: plateVal.letters, plateNumbers: plateVal.numbers, plateFull: plateVal.plateFull,
       problem: this.currentData.carProblem || 'صيانة وضبط دوري',
       futureNeeds: this.currentData.nextService || '',
+      followUpDate: this.currentData.followUpDate || '',
+      satisfaction: this.currentData.satisfaction || '',
       suspensionNote: this.currentData.services.filter(x => x.category === 'suspension').map(x => x.customNote || x.name).filter(Boolean).join(' | '),
       diagnosis: 'تم الفحص والصيانة وضبط المقاسات بنجاح',
       services: this.currentData.services,
@@ -1629,6 +1666,9 @@ export const cashierView = {
     nameInput.title = 'اسم عميل مسجل (مش بيتغير من هنا)';
     nameInput.style.background = 'rgba(16,185,129,0.10)';
     nameInput.style.borderColor = '#10B981';
+    const notesInput = container.querySelector('#cashierCustomerNotes');
+    if (notesInput) notesInput.value = profile.notes || '';
+    this.currentData.customerNotes = profile.notes || '';
     this.customerCars = [...(profile.cars || [])].sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
     this.renderCarChooser(container);
     if (this.customerCars.length) this.selectCustomerCar(container, this.customerCars[0].id);
@@ -1651,6 +1691,9 @@ export const cashierView = {
     }
     const chooser = container.querySelector('#cashierCarChooser');
     if (chooser) { chooser.style.display = 'none'; chooser.innerHTML = ''; }
+    const notesInput = container.querySelector('#cashierCustomerNotes');
+    if (notesInput) notesInput.value = '';
+    this.currentData.customerNotes = '';
     const badge = container.querySelector('#cashierFoundCustomerBadge');
     if (badge) badge.style.display = 'none';
   },
@@ -1855,6 +1898,9 @@ export const cashierView = {
     this.currentData = JSON.parse(JSON.stringify(snap)); // setValues بيحدّث البيانات: نرجّع النسخة المحفوظة زي ما هي
     set('cashierCarProblem', this.currentData.carProblem);
     set('cashierNextService', this.currentData.nextService);
+    set('cashierFollowUpDate', this.currentData.followUpDate);
+    set('cashierCustomerNotes', this.currentData.customerNotes);
+    this.paintSatisfaction(container);
     if (this.currentData.invoiceDate) {
       set('cashierInvoiceDate', this.currentData.invoiceDate);
       const badge = container.querySelector('#cashierBackdateBadge');
@@ -1895,6 +1941,15 @@ export const cashierView = {
       if (e.target.closest && e.target.closest('#cashierTicketTabs')) return;
       handler();
     }));
+  },
+
+  paintSatisfaction(container) {
+    container.querySelectorAll('.sat-chip').forEach(chip => {
+      const on = chip.dataset.sat === this.currentData.satisfaction;
+      chip.style.background = on ? chip.dataset.color : '';
+      chip.style.borderColor = on ? chip.dataset.color : '';
+      chip.style.color = on ? '#fff' : '';
+    });
   },
 
   // نسخة مؤقتة من الفاتورة للمعاينة (نفس حسابات الحفظ بالظبط، من غير ما تتسجل)

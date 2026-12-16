@@ -184,6 +184,11 @@ function getOrCreateSheet(ss, sheetName) {
   if (!sheet) {
     sheet = ss.insertSheet(sheetName);
   }
+  if (sheet.getLastRow() > 0 && sheet.getLastColumn() < headers.length) {
+    var start = sheet.getLastColumn() + 1;
+    sheet.getRange(1, start, 1, headers.length - start + 1).setValues([headers.slice(start - 1)])
+      .setFontWeight('bold').setBackground('#2563EB').setFontColor('#FFFFFF');
+  }
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(headers);
     sheet.setRightToLeft(true);
@@ -203,7 +208,7 @@ function getHeadersForSheet(sheetName) {
     case 'Cars':
       return ['كود السيارة', 'كود العميل', 'نوع السيارة', 'الماركة', 'الموديل', 'حروف اللوحة', 'أرقام اللوحة', 'اللوحة كاملة', 'اللون', 'تاريخ الإضافة'];
     case 'Maintenance':
-      return ['كود الفاتورة', 'كود العميل', 'اسم العميل', 'رقم التليفون', 'السيارة', 'نمرة اللوحة', 'التاريخ', 'المشكلة', 'التشخيص', 'إجمالي الفاتورة', 'نقدي', 'فودافون', 'إنستا باي', 'المدفوع', 'المتبقي', 'حالة الدفع', 'العمالة', 'الخدمات', 'قطع الغيار', 'الخصم', 'بيانات الفاتورة (JSON)'];
+      return ['كود الفاتورة', 'كود العميل', 'اسم العميل', 'رقم التليفون', 'السيارة', 'نمرة اللوحة', 'التاريخ', 'المشكلة', 'التشخيص', 'إجمالي الفاتورة', 'نقدي', 'فودافون', 'إنستا باي', 'المدفوع', 'المتبقي', 'حالة الدفع', 'العمالة', 'الخدمات', 'قطع الغيار', 'الخصم', 'بيانات الفاتورة (JSON)', 'تاريخ المتابعة', 'رأي العميل'];
     case 'Services':
       return ['كود الخدمة', 'اسم الخدمة', 'السعر الافتراضي', 'نشطة؟', 'خدمة مخصصة؟'];
     case 'Workers':
@@ -254,7 +259,9 @@ function objectToRow(entityType, obj) {
         listText(obj.services, function (s) { return s.name + ' (' + (s.price || 0) + ')'; }),
         listText(obj.parts, function (p) { return p.name + ' ×' + (p.quantity || 1) + ' (' + (p.totalPrice || 0) + ')'; }),
         obj.discountAmount || 0,
-        JSON.stringify(obj)
+        JSON.stringify(obj),
+        obj.followUpDate || '',
+        ({ happy: 'مبسوط وراضي', okay: 'مبسوط بس مش راضي', price: 'مستغرب السعر', angry: 'ساخط تماماً' })[obj.satisfaction] || ''
       ];
     case 'services':
       return [obj.id, obj.name, obj.defaultPrice, obj.isActive ? 'نعم' : 'لا', obj.isCustom ? 'نعم' : 'لا'];
@@ -409,4 +416,97 @@ function backfillSyncLog(ss, logSheet) {
   });
 
   appendLogRows(logSheet, rows);
+}
+
+// ===================================================================
+// تذكير المتابعة بالإيميل
+// كل يوم الصبح: أي فاتورة عليها "تاريخ متابعة" النهارده (أو من آخر 7 أيام ولسه ما اتبعتش) بيوصلك عنها إيميل.
+// لو العميل رجع وعمل فاتورة جديدة بعد الفاتورة دي، مش بيتبعت تذكير عنه.
+// التشغيل مرة واحدة: من محرر Apps Script اختار الدالة setupFollowUpTrigger واضغط Run ووافق على الصلاحيات.
+// الإيميل بيتبعت لصاحب الحساب اللي ناشر السكريبت (أو للإيميل المكتوب في Script Property اسمها REMINDER_EMAIL).
+// ===================================================================
+function setupFollowUpTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'sendFollowUpReminders') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('sendFollowUpReminders').timeBased().everyDays(1).atHour(9).inTimezone('Africa/Cairo').create();
+  sendFollowUpReminders();
+  return 'تم تفعيل تذكير المتابعة كل يوم الساعة 9 الصبح';
+}
+
+function followUpRecipient() {
+  var custom = PropertiesService.getScriptProperties().getProperty('REMINDER_EMAIL');
+  return custom || Session.getEffectiveUser().getEmail();
+}
+
+function sendFollowUpReminders() {
+  var ss = getSpreadsheet();
+  var sheet = ss.getSheetByName('Maintenance');
+  if (!sheet || sheet.getLastRow() < 2) return 0;
+  var headers = getHeadersForSheet('Maintenance');
+  var jsonCol = headers.indexOf('بيانات الفاتورة (JSON)');
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.max(sheet.getLastColumn(), jsonCol + 1)).getValues();
+
+  var tz = 'Africa/Cairo';
+  var today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var weekAgo = Utilities.formatDate(new Date(Date.now() - 7 * 86400000), tz, 'yyyy-MM-dd');
+  var props = PropertiesService.getScriptProperties();
+  var sent = JSON.parse(props.getProperty('followups_sent') || '[]');
+
+  var invoices = [];
+  rows.forEach(function (r) {
+    try { var o = JSON.parse(r[jsonCol]); if (o && o.id) invoices.push(o); } catch (e) {}
+  });
+
+  // آخر زيارة لكل عميل (عشان لو رجع خلاص ميتبعتش تذكير)
+  var lastVisit = {};
+  invoices.forEach(function (o) {
+    var key = normalizePhone(o.customerPhone) || o.customerId;
+    var d = String(o.date || o.createdAt || '');
+    if (!lastVisit[key] || d > lastVisit[key]) lastVisit[key] = d;
+  });
+
+  var notes = {};
+  var cSheet = ss.getSheetByName('Customers');
+  if (cSheet && cSheet.getLastRow() > 1) {
+    cSheet.getRange(2, 1, cSheet.getLastRow() - 1, 4).getValues().forEach(function (r) { notes[r[0]] = r[3]; });
+  }
+
+  var due = invoices.filter(function (o) {
+    if (!o.followUpDate || o.followUpDate > today || o.followUpDate < weekAgo) return false;
+    if (sent.indexOf(o.id) >= 0) return false;
+    var key = normalizePhone(o.customerPhone) || o.customerId;
+    return String(o.date || o.createdAt || '') >= lastVisit[key];
+  });
+  if (!due.length) return 0;
+
+  var sat = { happy: '😄 مبسوط وراضي', okay: '😐 مبسوط بس مش راضي', price: '🤨 مستغرب السعر', angry: '😡 ساخط تماماً' };
+  var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var rowsHtml = due.map(function (o) {
+    return '<tr>' +
+      '<td style="padding:6px 8px;border:1px solid #CBD5E1;"><b>' + esc(o.customerName) + '</b><br><span dir="ltr">' + esc(o.customerPhone) + '</span></td>' +
+      '<td style="padding:6px 8px;border:1px solid #CBD5E1;">' + esc(o.carInfo) + (o.plateFull ? '<br>' + esc(o.plateFull) : '') + '</td>' +
+      '<td style="padding:6px 8px;border:1px solid #CBD5E1;"><b>' + esc(o.futureNeeds || '-') + '</b><br><small>متابعة: ' + esc(o.followUpDate) + '</small></td>' +
+      '<td style="padding:6px 8px;border:1px solid #CBD5E1;">' + esc(String(o.date || '').slice(0, 10)) + '<br>' + esc(o.netTotal) + ' ج.م</td>' +
+      '<td style="padding:6px 8px;border:1px solid #CBD5E1;">' + esc(sat[o.satisfaction] || '-') + (notes[o.customerId] ? '<br><small>📝 ' + esc(notes[o.customerId]) + '</small>' : '') + '</td>' +
+      '</tr>';
+  }).join('');
+
+  var html = '<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;font-size:14px;color:#0F172A;">' +
+    '<h2 style="color:#1D4ED8;margin:0 0 8px;">🔔 متابعة عملاء النهارده (' + due.length + ')</h2>' +
+    '<p style="margin:0 0 10px;">العملاء دول متسجل لهم صيانة في التوصية وجه ميعاد متابعتهم:</p>' +
+    '<table style="border-collapse:collapse;width:100%;">' +
+    '<tr style="background:#0F2A4A;color:#fff;"><th style="padding:6px 8px;">العميل</th><th style="padding:6px 8px;">العربية</th><th style="padding:6px 8px;">التوصية</th><th style="padding:6px 8px;">آخر فاتورة</th><th style="padding:6px 8px;">رأيه / ملاحظات</th></tr>' +
+    rowsHtml + '</table>' +
+    '<p style="color:#475569;font-size:12px;margin-top:10px;">مركز خالد الخضري لصيانة السيارات — تذكير تلقائي من البرنامج</p></div>';
+
+  MailApp.sendEmail({
+    to: followUpRecipient(),
+    subject: '🔔 متابعة ' + due.length + ' عميل النهارده — مركز خالد الخضري',
+    htmlBody: html
+  });
+
+  sent = sent.concat(due.map(function (o) { return o.id; })).slice(-1000);
+  props.setProperty('followups_sent', JSON.stringify(sent));
+  return due.length;
 }

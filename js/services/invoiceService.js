@@ -10,7 +10,7 @@ import { showCollectDebtModal } from '../components/financeModals.js';
 import { modal } from '../components/modal.js';
 import { authService } from './authService.js';
 import { inventoryService } from './inventoryService.js';
-import { customerService } from './customerService.js';
+import { customerService, SATISFACTION } from './customerService.js';
 
 // الكمية/سعر الوحدة/الإجمالي لكل بند في الفاتورة
 // الخدمات اللي ليها عدد (ترصيص، كاوتش) بتطلع بعددها، والباقي (زوايا، عفشة، مخرطة...) بيطلع "-"
@@ -1541,6 +1541,8 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
           <div style="font-size: 22px; font-weight: 900; color: #FFF;">👤 ${name}
             <span style="direction:ltr;display:inline-block;color:#38BDF8;font-size:18px;margin-right:8px;">${phone}</span></div>
           <div style="font-size: 14px; color: var(--text-secondary); margin-top: 4px;">🚗 ${carsText}</div>
+          ${h.customer?.notes ? `<div style="font-size: 14px; margin-top: 6px; background: rgba(139,92,246,0.12); border: 1px solid rgba(139,92,246,0.4); border-radius: 8px; padding: 6px 10px; color: #E9D5FF;">📝 ${h.customer.notes}</div>` : ''}
+          ${(() => { const last = inv.find(x => x.satisfaction)?.satisfaction || h.customer?.lastSatisfaction; const sv = SATISFACTION[last]; return sv ? `<div style="font-size: 14px; margin-top: 6px; color: ${sv.color}; font-weight: 800;">${sv.icon} آخر رأي: ${sv.label}</div>` : ''; })()}
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 12px;">
             ${card('عدد الفواتير', inv.length, '#60A5FA')}
             ${card('إجمالي الفواتير', money(total), '#34D399')}
@@ -1560,6 +1562,8 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
                 <strong style="color: #60A5FA; font-size: 15px; font-family: monospace;">${i.id}</strong>
                 <span style="font-size: 13px; color: var(--text-muted);">${d.toLocaleDateString('ar-EG')} ${d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span>
                 ${i._remote ? '<span class="badge" style="font-size:11px;background:rgba(16,185,129,0.15);color:#6EE7B7;">من Google Sheets</span>' : ''}
+                ${i.satisfaction && SATISFACTION[i.satisfaction] ? `<span title="${SATISFACTION[i.satisfaction].label}" style="font-size: 18px;">${SATISFACTION[i.satisfaction].icon}</span>` : ''}
+                ${i.followUpDate ? `<span style="font-size: 12px; color: #FBBF24;">📅 متابعة ${i.followUpDate}${i.futureNeeds ? ` — ${i.futureNeeds}` : ''}</span>` : ''}
               </div>
               <div style="font-size: 14px; color: var(--text-secondary);">🚗 ${i.carInfo || ''} ${i.plateFull ? `| <span style="color:#FBBF24;font-weight:700;">[ ${i.plateFull} ]</span>` : ''}</div>
               ${services ? `<div style="font-size: 13px; color: var(--text-muted);">🔧 ${services}</div>` : ''}
@@ -1704,6 +1708,8 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <strong style="color: #60A5FA; font-size: 14.5px; font-family: monospace;">${inv.id}</strong>
               <span style="font-size: 12.5px; color: var(--text-muted);">${d.toLocaleDateString('ar-EG')} ${d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span>
+              ${inv.satisfaction && SATISFACTION[inv.satisfaction] ? `<span title="${SATISFACTION[inv.satisfaction].label}" style="font-size: 18px;">${SATISFACTION[inv.satisfaction].icon}</span>` : ''}
+              ${inv.followUpDate ? `<span style="font-size: 12px; color: #FBBF24;">📅 متابعة ${inv.followUpDate}</span>` : ''}
             </div>
             <div style="font-size: 16px; font-weight: 800; color: #FFFFFF;">
               👤 ${inv.customerName || '—'} <span style="direction: ltr; display: inline-block; color: #38BDF8; font-size: 14px;">${inv.customerPhone || ''}</span>

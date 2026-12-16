@@ -5,6 +5,14 @@
 
 import { db } from '../db/indexeddb.js';
 
+// رأي العميل بعد الزيارة (للمتابعة، مش بيظهر في الفاتورة)
+export const SATISFACTION = {
+  happy: { icon: '😄', label: 'مبسوط وراضي', color: '#10B981' },
+  okay: { icon: '😐', label: 'مبسوط بس مش راضي', color: '#F59E0B' },
+  price: { icon: '🤨', label: 'مستغرب السعر ومش مقتنع', color: '#F97316' },
+  angry: { icon: '😡', label: 'ساخط تماماً', color: '#EF4444' }
+};
+
 export const customerService = {
   // التحقق من صحة رقم التليفون
   validateEgyptianPhone(phone) {
@@ -59,6 +67,7 @@ export const customerService = {
         ...existingCustomer,
         name: customerData.name.trim(),
         notes: customerData.notes !== undefined ? customerData.notes : (existingCustomer.notes || ''),
+        lastSatisfaction: customerData.lastSatisfaction !== undefined ? customerData.lastSatisfaction : (existingCustomer.lastSatisfaction || ''),
         updatedAt: new Date().toISOString()
       };
       await db.put('customers', updated);
@@ -125,13 +134,15 @@ export const customerService = {
   },
 
   // حفظ العميل والسيارة في خطوة واحدة للكاشير
-  async saveCustomerWithCar({ customerId, name, phone, notes, carId, brand, model, carType, plateLetters, plateNumbers, plateFull }) {
+  async saveCustomerWithCar({ customerId, name, phone, notes, lastSatisfaction, carId, brand, model, carType, plateLetters, plateNumbers, plateFull }) {
     try {
+      // الملاحظات ورأي العميل بيتحدثوا بس لو اتبعتوا (عشان ملاحظات العميل القديمة متتمسحش)
       const savedCustomer = await this.saveCustomer({
         id: customerId,
         name,
         phone,
-        notes: notes || ''
+        ...(notes !== undefined ? { notes } : {}),
+        ...(lastSatisfaction ? { lastSatisfaction } : {})
       });
 
       const plateCheck = this.validateEgyptianPlate(plateLetters, plateNumbers);
