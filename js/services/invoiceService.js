@@ -21,7 +21,25 @@ const partQty = (p) => Number(p.quantity) || 1;
 const stripEmoji = (html) => String(html).replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{20E3}]/gu, '');
 const partTotal = (p) => (Number(p.unitPrice) || 0) * partQty(p) || Number(p.totalPrice) || 0;
 
+// رقم الفاتورة اللي بيظهر للعميل (الكود الداخلي id بيفضل زي ما هو عشان المزامنة)
+const invNo = (inv) => (inv && (inv.invoiceNo || inv.id)) || '';
+
 export const invoiceService = {
+  invNo,
+
+  // رقم الفاتورة: تاريخ اليوم (يوم شهر سنة) + آخر رقمين من تليفون العميل
+  // ولو نفس الرقم اتكرر في نفس اليوم (زيارة تانية أو عميل تاني آخر رقمين زيه) بياخد رقم ترتيب: -2، -3 ...
+  async makeInvoiceNo(dateIso, phone) {
+    const d = new Date(dateIso || Date.now());
+    const pad = (n) => String(n).padStart(2, '0');
+    const digits = String(phone || '').replace(/\D/g, '');
+    const base = `${pad(d.getDate())}${pad(d.getMonth() + 1)}${String(d.getFullYear()).slice(-2)}-${digits.slice(-2) || '00'}`;
+    const used = (await db.getAll('maintenance')).map(i => i.invoiceNo).filter(n => n === base || String(n || '').startsWith(base + '-'));
+    if (!used.length) return base;
+    const maxSeq = used.reduce((m, n) => Math.max(m, n === base ? 1 : Number(String(n).slice(base.length + 1)) || 1), 1);
+    return `${base}-${maxSeq + 1}`;
+  },
+
   // حساب المجموع والخصومات والمدفوعات بدقة
   calculateTotals({ services = [], parts = [], discountType = 'none', discountValue = 0, cash = 0, vodafone = 0, instapay = 0 }) {
     // 1. إجمالي الخدمات المنفذة مع إضافاتها
@@ -148,10 +166,12 @@ export const invoiceService = {
     });
 
     const invoiceId = db.generateId('INV');
+    const invoiceNo = await this.makeInvoiceNo(new Date().toISOString(), savedCustomer?.phone);
 
     // 4. إنشاء سجل الفاتورة
     const maintenanceRecord = {
       id: invoiceId,
+      invoiceNo,
       customerId: savedCustomer.id,
       customerName: savedCustomer.name,
       customerPhone: savedCustomer.phone,
@@ -216,6 +236,7 @@ export const invoiceService = {
       filtered = filtered.filter(inv => {
         return (
           (inv.id && inv.id.toLowerCase().includes(q)) ||
+          (inv.invoiceNo && String(inv.invoiceNo).toLowerCase().includes(q)) ||
           (inv.customerName && inv.customerName.toLowerCase().includes(q)) ||
           (inv.customerPhone && inv.customerPhone.includes(q)) ||
           (inv.carInfo && inv.carInfo.toLowerCase().includes(q)) ||
@@ -259,7 +280,7 @@ export const invoiceService = {
     const text = `
 🚗 *مركز الصيانة وضبط الزوايا*
 مرحباً يا فندم: *${invoice.customerName}*
-فاتورة صيانة رقم: *${invoice.id}*
+فاتورة صيانة رقم: *${invNo(invoice)}*
 سيارة: *${invoice.carInfo}* (نمرة: ${invoice.plateFull || (invoice.plateLetters + ' ' + invoice.plateNumbers)})
 التاريخ: ${new Date(invoice.date || invoice.createdAt).toLocaleDateString('ar-EG')}
 
@@ -307,7 +328,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
         </div>
 
         <div class="thermal-meta-row">
-          <span>فاتورة: <strong>${invoice.id}</strong></span>
+          <span>فاتورة: <strong>${invNo(invoice)}</strong></span>
           <span>التاريخ: ${new Date(invoice.date || invoice.createdAt).toLocaleDateString('ar-EG')}</span>
         </div>
         <div class="thermal-meta-row">
@@ -395,7 +416,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
             </div>
             <div style="text-align: left; display: flex; flex-direction: column; align-items: flex-end;">
               <div style="font-size: 17px; font-weight: 900; border: 2px solid #000; padding: 5px 14px; border-radius: 6px; display: inline-block; margin-bottom: 4px; background: #F8FAFC;">
-                فاتورة رقم: ${invoice.id}
+                فاتورة رقم: ${invNo(invoice)}
               </div>
               <div style="font-size: 13px; font-weight: 600; color: #334155;">التاريخ: ${new Date(invoice.date || invoice.createdAt).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })}</div>
               <div style="font-size: 12px; color: #64748B;">الوقت: ${new Date(invoice.date || invoice.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</div>
@@ -654,8 +675,8 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
         return await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => res(''); r.readAsDataURL(blob); });
       } catch (e) { return ''; }
     };
-    const [khodary, elhaj] = await Promise.all([toDataUrl('./icons/logo-khodary.png'), toDataUrl('./icons/logo-elhaj.png')]);
-    this._logos = { khodary, elhaj };
+    const khodary = await toDataUrl('./icons/logo-khodary.png');
+    this._logos = { khodary };
     return this._logos;
   },
 
@@ -681,7 +702,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
     const html = this.buildInvoiceHtml(invoice, 'standard', meta);
     const res = await window.desktopAPI.saveInvoicePdf({
       html,
-      invoiceId: invoice.id,
+      invoiceId: invNo(invoice),
       date: invoice.date || invoice.createdAt,
       open
     });
@@ -743,7 +764,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
     overlay.innerHTML = `
       <div style="width:min(980px,96vw);height:94vh;display:flex;flex-direction:column;background:var(--bg-surface);border:1px solid var(--border-color);border-radius:14px;overflow:hidden;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border-color);flex-wrap:wrap;">
-          <div style="font-size:18px;font-weight:900;color:#fff;">${draft ? '👁️ معاينة الفاتورة (لسه متأكدتش)' : `📄 فاتورة ${invoice.id}`}</div>
+          <div style="font-size:18px;font-weight:900;color:#fff;">${draft ? '👁️ معاينة الفاتورة (لسه متأكدتش)' : `📄 فاتورة ${invNo(invoice)}`}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             ${actions.map((a, i) => `<button type="button" class="btn ${a.className || 'btn-secondary'} pv-action" data-i="${i}" style="min-height:40px;font-weight:800;">${a.label}</button>`).join('')}
             <button type="button" class="btn btn-secondary" id="pvClose" style="min-height:40px;font-weight:800;">✕ إغلاق</button>
@@ -799,101 +820,87 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
     const paid = Number(invoice.totalPaid) || (cash + voda + insta);
     const remaining = Number(invoice.remainingBalance) || Math.max(0, net - paid);
     const payments = Array.isArray(invoice.payments) ? invoice.payments : [];
-    const letters = esc(invoice.plateLetters || '');
-    const numbers = esc(invoice.plateNumbers || '');
     const hasPlate = (invoice.plateLetters || invoice.plateNumbers);
     const workers = Array.isArray(invoice.workers) ? invoice.workers.join('، ') : (invoice.workers || '');
     const statusText = remaining > 0 ? (paid > 0 ? 'مدفوع جزئياً' : 'آجل') : 'مدفوعة بالكامل';
     const statusClass = remaining > 0 ? 'st-due' : 'st-paid';
+    const centerName = meta.centerName || 'مركز خالد الخضري لصيانة السيارات';
+    const centerServices = meta.centerServices || 'ضبط زوايا - ترصيص - عفشة';
 
     const rows = [
       ...services.map(s => ({
         name: esc(s.name) + (s.customNote && !String(s.name).includes(s.customNote) ? `<div class="sub">${esc(s.customNote)}</div>` : '') +
           (s.addons?.length ? `<div class="sub">${esc(s.addons.map(a => a.name).join(' + '))}</div>` : ''),
-        type: 'مصنعية', qty: svcQty(s), unit: money(svcUnit(s)), total: money(s.price)
+        type: '<span class="tag s">مصنعية</span>', qty: svcQty(s), unit: money(svcUnit(s)), total: money(s.price)
       })),
-      ...parts.map(p => ({ name: esc(p.name), type: 'قطع غيار', qty: partQty(p), unit: money(p.unitPrice), total: money(partTotal(p)) }))
+      ...parts.map(p => ({ name: esc(p.name), type: '<span class="tag p">قطع غيار</span>', qty: partQty(p), unit: money(p.unitPrice), total: money(partTotal(p)) }))
     ];
 
+    // الهيدر: بيتكرر في كل صفحة
     const header = `
+      <div class="band"></div>
       <div class="hdr">
-        <div class="hdr-cards">
-          <div class="hcard hcard-logo">${meta.logos?.khodary ? `<img src="${meta.logos.khodary}" alt="">` : `<strong>${esc(meta.centerName || '')}</strong>`}</div>
-          ${meta.logos?.elhaj ? `<div class="hcard hcard-haj"><img src="${meta.logos.elhaj}" alt=""></div>` : ''}
-          <div class="hcard inv-box">
-            <div class="inv-title">فاتورة صيانة</div>
-            <div class="inv-no" dir="ltr">${esc(invoice.id)}</div>
-            <div class="inv-date">${dateText} — ${timeText}</div>
-          </div>
+        <div class="brand">
+          ${meta.logos?.khodary ? `<img src="${meta.logos.khodary}" alt="">` : ''}
+          <div class="name">${esc(centerName)} <span>(${esc(centerServices)})</span></div>
         </div>
-        <div class="hdr-line">
-          <span><span class="center-name">${esc(meta.centerName || 'مركز خالد الخضري لصيانة السيارات')}</span> <span class="center-sub">(${esc(meta.centerServices || 'ضبط زوايا - ترصيص - عفشة')})</span></span>
-          <span class="center-contact">${esc(meta.centerAddress || '')}${meta.centerAddress && meta.centerPhone ? ' | ' : ''}${meta.centerPhone ? `<span dir="ltr">${esc(meta.centerPhone)}</span>` : ''}</span>
+        <div class="inv">
+          <div class="t">فاتورة صيانة</div>
+          <div class="n" dir="ltr">${esc(invNo(invoice))}</div>
+          <div class="d">${dateText} — ${timeText}</div>
         </div>
-      </div>`;
+      </div>
+      ${(meta.centerAddress || meta.centerPhone) ? `<div class="contact"><span>${esc(meta.centerAddress || '')}</span><span dir="ltr">${esc(meta.centerPhone || '')}</span></div>` : ''}`;
 
     const footer = `
-      <div class="ftr">
-        <div>شكراً لثقتكم — نتمنى لكم قيادة آمنة</div>
-        <div>${esc(meta.centerName || 'المركز')}${meta.centerPhone ? ` &nbsp;|&nbsp; <span dir="ltr">${esc(meta.centerPhone)}</span>` : ''}</div>
-      </div>`;
+      <div class="ftr-in"><span>شكراً لثقتكم — نتمنى لكم قيادة آمنة</span><span>${esc(centerName)}${meta.centerPhone ? ` | <span dir="ltr">${esc(meta.centerPhone)}</span>` : ''}</span></div>
+      <div class="band2"></div>`;
 
     const body = `
-      <div class="info-grid">
-        <div class="info-card">
-          <div class="info-title">بيانات العميل</div>
-          <div class="kv"><span>الاسم</span><strong>${esc(invoice.customerName)}</strong></div>
-          <div class="kv"><span>التليفون</span><strong dir="ltr">${esc(invoice.customerPhone)}</strong></div>
-        </div>
-        <div class="info-card">
-          <div class="info-title">بيانات السيارة</div>
-          <div class="kv"><span>السيارة</span><strong>${esc(invoice.carInfo || '-')}</strong></div>
-          <div class="kv"><span>النمرة</span>
-            ${hasPlate ? `<div class="plate">
-              <div class="plate-top"><span>مصر</span><span>EGYPT</span></div>
-              <div class="plate-body"><span class="pl-letters">${letters}</span><span class="pl-sep"></span><span class="pl-numbers" dir="ltr">${numbers}</span></div>
-            </div>` : '<strong>-</strong>'}
-          </div>
+      <div class="strip">
+        <div class="cell"><div class="l">العميل</div><div class="v">${esc(invoice.customerName)}</div></div>
+        <div class="cell"><div class="l">التليفون</div><div class="v" dir="ltr" style="text-align:right">${esc(invoice.customerPhone)}</div></div>
+        <div class="cell"><div class="l">السيارة</div><div class="v">${esc(invoice.carInfo || '-')}</div></div>
+        <div class="cell"><div class="l">النمرة</div>
+          ${hasPlate ? `<div class="plate"><div class="top"><span>مصر</span><span>EGYPT</span></div><div class="body"><span>${esc(invoice.plateLetters || '')}</span><span class="sep"></span><span dir="ltr">${esc(invoice.plateNumbers || '')}</span></div></div>` : '<div class="v">-</div>'}
         </div>
       </div>
 
       ${(invoice.problem || invoice.futureNeeds || workers) ? `
-      <div class="notes">
-        ${invoice.problem ? `<div><span>شكوى العميل:</span> ${esc(invoice.problem)}</div>` : ''}
-        ${invoice.futureNeeds ? `<div><span>الصيانة القادمة:</span> ${esc(invoice.futureNeeds)}</div>` : ''}
-        ${workers ? `<div><span>الفنيين:</span> ${esc(workers)}</div>` : ''}
+      <div class="chips">
+        ${invoice.problem ? `<div class="chip"><b>الشكوى:</b> ${esc(invoice.problem)}</div>` : ''}
+        ${invoice.futureNeeds ? `<div class="chip"><b>الصيانة القادمة:</b> ${esc(invoice.futureNeeds)}</div>` : ''}
+        ${workers ? `<div class="chip"><b>الفنيين:</b> ${esc(workers)}</div>` : ''}
       </div>` : ''}
 
       <table class="items">
-        <thead><tr><th class="c">م</th><th>البيان</th><th class="c">النوع</th><th class="c">الكمية</th><th class="c">سعر الوحدة</th><th class="c">الإجمالي</th></tr></thead>
+        <thead><tr><th class="c" style="width:7%">م</th><th>البيان</th><th class="c" style="width:13%">النوع</th><th class="c" style="width:10%">الكمية</th><th class="num" style="width:15%">سعر الوحدة</th><th class="num" style="width:15%">الإجمالي</th></tr></thead>
         <tbody>
-          ${rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td>${r.name}</td><td class="c">${r.type}</td><td class="c">${r.qty}</td><td class="c">${r.unit}</td><td class="c strong">${r.total}</td></tr>`).join('')}
+          ${rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td>${r.name}</td><td class="c">${r.type}</td><td class="c">${r.qty}</td><td class="num">${r.unit}</td><td class="num">${r.total}</td></tr>`).join('')}
         </tbody>
       </table>
 
       <div class="bottom">
-        <div class="pay-card">
-          <div class="info-title">طرق الدفع</div>
-          <div class="kv"><span>نقدي (كاش)</span><strong>${money(cash)}</strong></div>
-          <div class="kv"><span>فودافون كاش</span><strong>${money(voda)}</strong></div>
-          <div class="kv"><span>إنستا باي</span><strong>${money(insta)}</strong></div>
-          <div class="kv total-line"><span>إجمالي المدفوع</span><strong>${money(paid)}</strong></div>
-          ${remaining > 0 ? `<div class="kv"><span>المتبقي (آجل)</span><strong class="due">${money(remaining)}</strong></div>` : ''}
+        <div class="box">
+          <h4>طرق الدفع</h4>
+          <div class="row"><span>نقدي (كاش)</span><b>${money(cash)}</b></div>
+          <div class="row"><span>فودافون كاش</span><b>${money(voda)}</b></div>
+          <div class="row"><span>إنستا باي</span><b>${money(insta)}</b></div>
+          <div class="row total"><span>إجمالي المدفوع</span><b>${money(paid)}</b></div>
+          ${remaining > 0 ? `<div class="row"><span>المتبقي (آجل)</span><b class="due">${money(remaining)}</b></div>` : ''}
           ${payments.length > 1 ? `<div class="pay-hist">${payments.map(p => `<div>${new Date(p.date).toLocaleDateString('ar-EG')}: ${money((Number(p.cash) || 0) + (Number(p.vodafone) || 0) + (Number(p.insta) || 0))}${p.note ? ` (${esc(p.note)})` : ''}</div>`).join('')}</div>` : ''}
         </div>
-        <div class="sum-card">
-          <div class="kv"><span>إجمالي الخدمات والقطع</span><strong>${money(subTotal)}</strong></div>
-          ${discount > 0 ? `<div class="kv"><span>الخصم</span><strong>- ${money(discount)}</strong></div>` : ''}
-          <div class="net"><span>الصافي المطلوب</span><strong>${money(net)}</strong></div>
+        <div class="box">
+          <div class="row"><span>إجمالي الخدمات والقطع</span><b>${money(subTotal)}</b></div>
+          ${discount > 0 ? `<div class="row"><span>الخصم</span><b>- ${money(discount)}</b></div>` : ''}
+          <div class="net"><span>الصافي المطلوب</span><b>${money(net)}</b></div>
           <div class="status ${statusClass}">${statusText}</div>
         </div>
       </div>
 
       <div class="warranty">
-        <div class="info-title">شروط الضمان</div>
-        <div>• الضمان ساري على أعمال ضبط الزوايا والترصيص لمدة 3 أيام من تاريخ الفاتورة.</div>
-        <div>• قطع الغيار تخضع لضمان الشركة المصنعة أو الوكيل.</div>
-        <div>• يرجى الاحتفاظ بالفاتورة عند أي مراجعة.</div>
+        <b>شروط الضمان:</b> الضمان ساري على أعمال ضبط الزوايا والترصيص لمدة 3 أيام من تاريخ الفاتورة.
+        قطع الغيار تخضع لضمان الشركة المصنعة أو الوكيل. يرجى الاحتفاظ بالفاتورة عند أي مراجعة.
       </div>`;
 
     const html = `<!DOCTYPE html>
@@ -901,70 +908,85 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>فاتورة ${esc(invoice.id)} - ${esc(invoice.customerName)}</title>
+<title>فاتورة ${esc(invNo(invoice))} - ${esc(invoice.customerName)}</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap');
-  :root { --navy: #0F2A4A; --blue: #1D4ED8; --sky: #E8F0FE; --line: #CBD5E1; --muted: #475569; --green: #047857; --red: #B91C1C; }
+  :root { --navy: #0F2A4A; --blue: #1D4ED8; --sky: #EEF4FF; --line: #D8E1EE; --muted: #5B6B80; --green: #047857; --red: #B91C1C; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: #E2E8F0; }
   body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; color: #0F172A; direction: rtl; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .toolbar { position: sticky; top: 0; z-index: 10; background: var(--navy); display: flex; gap: 10px; justify-content: center; padding: 10px; }
   .toolbar button, .toolbar a { font-family: inherit; font-size: 15px; font-weight: 800; border: 0; border-radius: 8px; padding: 9px 18px; cursor: pointer; text-decoration: none; color: #fff; background: var(--blue); }
   .toolbar .wa { background: #059669; } .toolbar .close { background: #475569; }
-  .sheet { width: 210mm; min-height: 297mm; margin: 14px auto; background: #fff; box-shadow: 0 10px 30px rgba(15,42,74,0.18); }
+  .sheet { width: 210mm; min-height: 297mm; margin: 14px auto; background: #fff; box-shadow: 0 10px 30px rgba(15,42,74,0.18); position: relative; }
   .page { width: 100%; border-collapse: collapse; }
-  .page > thead td, .page > tfoot td, .page > tbody > tr > td { padding: 0 12mm; }
-  .hdr { padding: 8mm 0 3mm; border-bottom: 3px solid var(--navy); }
-  .hdr-cards { display: flex; gap: 4mm; }
-  .hcard { flex: 1 1 0; min-width: 0; height: 26mm; border-radius: 12px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  .hcard-logo { border: 1.5px solid var(--line); background: #fff; }
-  .hcard-logo img { width: 86%; height: auto; }
-  .hcard-haj { background: #011DC5; }
-  .hcard-haj img { height: 100%; width: auto; }
-  .hdr-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 3mm; white-space: nowrap; }
-  .center-name { font-size: 15px; font-weight: 900; color: var(--navy); }
-  .center-sub { font-size: 13px; font-weight: 800; color: var(--blue); }
-  .center-contact { font-size: 13px; font-weight: 700; color: var(--muted); }
-  .inv-box { flex-direction: column; background: linear-gradient(135deg, var(--navy), var(--blue)); color: #fff; padding: 6px 10px; text-align: center; }
-  .inv-title { font-size: 13px; font-weight: 700; opacity: .9; } .inv-no { font-size: 15px; font-weight: 900; letter-spacing: .5px; margin: 2px 0; } .inv-date { font-size: 11.5px; opacity: .9; }
-  .ftr-space { height: 16mm; }
-  .ftr { display: flex; justify-content: space-between; gap: 10px; font-size: 11.5px; color: var(--muted); border-top: 2px solid var(--navy); padding: 3mm 0 6mm; }
-  .content { padding-top: 5mm; }
-  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .info-card, .pay-card, .sum-card, .warranty { border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 12px; background: #fff; }
-  .info-title { font-size: 12.5px; font-weight: 900; color: var(--blue); margin-bottom: 4px; }
-  .kv { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; padding: 2px 0; }
-  .kv span { color: var(--muted); } .kv strong { font-weight: 800; }
-  .plate { display: inline-block; border: 2px solid #111; border-radius: 6px; overflow: hidden; min-width: 120px; background: #fff; }
-  .plate-top { display: flex; justify-content: space-between; background: #2B7BD6; color: #fff; font-size: 10px; font-weight: 900; padding: 1px 7px; }
-  .plate-body { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 8px; font-size: 16px; font-weight: 900; letter-spacing: 2px; }
-  .pl-sep { width: 2px; height: 18px; background: #111; }
-  .notes { margin-top: 10px; background: var(--sky); border-radius: 12px; padding: 7px 12px; font-size: 12.5px; line-height: 1.7; }
-  .notes span { font-weight: 900; color: var(--navy); }
-  table.items { width: 100%; margin-top: 10px; border-collapse: separate; border-spacing: 0; border: 1.5px solid var(--navy); border-radius: 12px; overflow: hidden; font-size: 12.5px; }
-  table.items thead th { background: var(--navy); color: #fff; font-weight: 800; padding: 6px 8px; text-align: right; }
-  table.items td { padding: 5px 8px; border-top: 1px solid var(--line); vertical-align: top; }
-  table.items tbody tr:nth-child(even) td { background: #F8FAFC; }
+  .page > thead td, .page > tfoot td, .page > tbody > tr > td { padding: 0; }
+  .pad { padding: 0 12mm; }
+
+  .band { height: 6mm; background: linear-gradient(90deg, var(--blue), var(--navy)); }
+  .hdr { display: flex; justify-content: space-between; align-items: center; gap: 10mm; padding: 6mm 12mm 0; }
+  .brand { display: flex; flex-direction: column; gap: 2mm; min-width: 0; }
+  .brand img { height: 21mm; width: auto; align-self: flex-start; }
+  .brand .name { font-size: 15px; font-weight: 900; color: var(--navy); }
+  .brand .name span { color: var(--blue); font-weight: 800; }
+  .inv { min-width: 62mm; border: 2px solid var(--navy); border-radius: 14px; overflow: hidden; text-align: center; flex-shrink: 0; }
+  .inv .t { background: var(--navy); color: #fff; font-size: 13px; font-weight: 800; padding: 4px; letter-spacing: .5px; }
+  .inv .n { font-size: 22px; font-weight: 900; color: var(--navy); padding: 3px 8px 0; letter-spacing: 1px; }
+  .inv .d { font-size: 12px; color: var(--muted); padding: 0 8px 6px; }
+  .contact { display: flex; justify-content: space-between; margin: 4mm 12mm 0; padding: 2.5mm 4mm; background: var(--sky); border-radius: 10px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+
+  .content { padding: 5mm 12mm 0; }
+  .strip { display: grid; grid-template-columns: 1.2fr 1fr 1fr auto; border: 1.5px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .cell { padding: 3mm 4mm; border-left: 1px solid var(--line); }
+  .cell:last-child { border-left: 0; }
+  .cell .l { font-size: 11px; color: var(--muted); font-weight: 700; }
+  .cell .v { font-size: 15px; font-weight: 900; color: #0F172A; margin-top: 1px; }
+  .plate { display: inline-block; border: 2px solid #111; border-radius: 6px; overflow: hidden; margin-top: 2px; }
+  .plate .top { display: flex; justify-content: space-between; gap: 18px; background: #2B7BD6; color: #fff; font-size: 9.5px; font-weight: 900; padding: 0 6px; }
+  .plate .body { display: flex; align-items: center; gap: 7px; padding: 1px 8px; font-size: 15px; font-weight: 900; letter-spacing: 2px; }
+  .plate .sep { width: 2px; height: 16px; background: #111; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 2.5mm; margin-top: 4mm; }
+  .chip { background: var(--sky); border-radius: 20px; padding: 3px 12px; font-size: 12.5px; }
+  .chip b { color: var(--navy); }
+
+  table.items { width: 100%; margin-top: 5mm; border-collapse: separate; border-spacing: 0; border: 1.5px solid var(--navy); border-radius: 14px; overflow: hidden; font-size: 13px; }
+  table.items th { background: var(--navy); color: #fff; font-weight: 800; padding: 7px 9px; text-align: right; }
+  table.items td { padding: 7px 9px; border-top: 1px solid var(--line); vertical-align: top; }
+  table.items tbody tr:nth-child(even) td { background: #F8FAFD; }
   table.items tr { page-break-inside: avoid; }
-  .c { text-align: center !important; } .strong { font-weight: 800; }
+  .c { text-align: center !important; } .num { text-align: left !important; font-weight: 800; white-space: nowrap; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 800; border-radius: 10px; padding: 1px 9px; }
+  .tag.s { background: #E0EAFF; color: var(--blue); } .tag.p { background: #DCFCE7; color: var(--green); }
   .sub { font-size: 11px; color: var(--muted); }
-  .bottom { display: grid; grid-template-columns: 1.1fr 1fr; gap: 10px; margin-top: 10px; page-break-inside: avoid; }
-  .total-line { border-top: 1px dashed var(--line); margin-top: 3px; padding-top: 4px; }
+
+  .bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin-top: 5mm; page-break-inside: avoid; }
+  .box { border: 1.5px solid var(--line); border-radius: 14px; padding: 3.5mm 4.5mm; }
+  .box h4 { font-size: 13px; color: var(--blue); font-weight: 900; margin-bottom: 2mm; }
+  .row { display: flex; justify-content: space-between; font-size: 13.5px; padding: 1.4mm 0; }
+  .row span { color: var(--muted); } .row b { font-weight: 800; }
+  .row.total { border-top: 1px dashed var(--line); margin-top: 1mm; padding-top: 2mm; }
   .due { color: var(--red); }
-  .pay-hist { margin-top: 4px; font-size: 11px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 3px; }
-  .sum-card { display: flex; flex-direction: column; justify-content: space-between; background: linear-gradient(180deg, #fff, var(--sky)); }
-  .net { display: flex; justify-content: space-between; align-items: center; background: var(--navy); color: #fff; border-radius: 10px; padding: 8px 12px; margin-top: 6px; }
-  .net span { font-size: 14px; font-weight: 700; } .net strong { font-size: 21px; font-weight: 900; }
-  .status { text-align: center; font-weight: 900; font-size: 13px; border-radius: 10px; padding: 4px; margin-top: 6px; }
+  .pay-hist { margin-top: 1.5mm; font-size: 11px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 1.5mm; }
+  .net { display: flex; justify-content: space-between; align-items: center; background: linear-gradient(135deg, var(--navy), var(--blue)); color: #fff; border-radius: 12px; padding: 3mm 4.5mm; margin-top: 2mm; }
+  .net span { font-size: 14px; font-weight: 700; } .net b { font-size: 24px; font-weight: 900; }
+  .status { margin-top: 2.5mm; text-align: center; font-weight: 900; font-size: 13px; border-radius: 10px; padding: 1.5mm; }
   .st-paid { background: #D1FAE5; color: var(--green); } .st-due { background: #FEE2E2; color: var(--red); }
-  .warranty { margin-top: 10px; font-size: 11.5px; line-height: 1.7; page-break-inside: avoid; }
+
+  .warranty { margin-top: 5mm; font-size: 11.5px; color: var(--muted); line-height: 1.8; border-right: 3px solid var(--blue); padding-right: 3mm; page-break-inside: avoid; }
+  .warranty b { color: var(--navy); }
+
+  .ftr-in { display: flex; justify-content: space-between; padding: 3mm 12mm; font-size: 11.5px; color: var(--muted); border-top: 1px solid var(--line); }
+  .band2 { height: 3mm; background: linear-gradient(90deg, var(--navy), var(--blue)); }
+  .ftr-space { height: 16mm; }
+  .screen-ftr { margin-top: 10mm; }
+
   @page { size: A4; margin: 0; }
   @media print {
     html, body { background: #fff; }
     .toolbar { display: none !important; }
     .sheet { width: auto; min-height: 0; margin: 0; box-shadow: none; }
-    .ftr-wrap { position: fixed; bottom: 0; left: 0; right: 0; padding: 0 12mm; background: #fff; }
-    .ftr-space { height: 18mm; }
+    .ftr-wrap { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; }
     .screen-ftr { display: none; }
   }
   @media screen { .ftr-wrap { display: none; } }
@@ -1254,7 +1276,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
           </div>
           <div style="text-align: left;">
             <div style="border: 2px solid #000; padding: 4px 10px; border-radius: 4px; font-size: 15px; font-weight: 900; display: inline-block;">
-              فاتورة رقم: ${invoice.id}
+              فاتورة رقم: ${invNo(invoice)}
             </div>
             <div style="font-size: 11px; margin-top: 4px; color: #444;">${dateFormatted}</div>
           </div>
@@ -1386,7 +1408,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
         <div style="font-size: 16px; font-weight: 900;">${meta.centerName}</div>
         <div style="font-size: 11px;">${meta.centerAddress}</div>
         ${meta.centerPhone ? `<div style="font-size: 11px;">ت: ${meta.centerPhone}</div>` : ''}
-        <div style="font-size: 12px; font-weight: 800; margin-top: 4px; border: 1px solid #000; padding: 2px; display: inline-block;">إيصال صيانة #${invoice.id}</div>
+        <div style="font-size: 12px; font-weight: 800; margin-top: 4px; border: 1px solid #000; padding: 2px; display: inline-block;">إيصال صيانة #${invNo(invoice)}</div>
       </div>
 
       <div style="font-size: 11.5px; line-height: 1.4; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px;">
@@ -1559,7 +1581,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
           <div style="background: var(--bg-surface-elevated); border: 1.5px solid var(--border-color); border-radius: 8px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;">
             <div style="display: flex; flex-direction: column; gap: 4px; min-width: 250px; flex: 1;">
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <strong style="color: #60A5FA; font-size: 15px; font-family: monospace;">${i.id}</strong>
+                <strong style="color: #60A5FA; font-size: 15px; font-family: monospace;">${invNo(i)}</strong>
                 <span style="font-size: 13px; color: var(--text-muted);">${d.toLocaleDateString('ar-EG')} ${d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span>
                 ${i._remote ? '<span class="badge" style="font-size:11px;background:rgba(16,185,129,0.15);color:#6EE7B7;">من Google Sheets</span>' : ''}
                 ${i.satisfaction && SATISFACTION[i.satisfaction] ? `<span title="${SATISFACTION[i.satisfaction].label}" style="font-size: 18px;">${SATISFACTION[i.satisfaction].icon}</span>` : ''}
@@ -1644,7 +1666,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
             <span style="font-size: 28px;">📋</span>
             <div>
               <h2 style="font-size: 23px; font-weight: 900; margin: 0; color: #FFFFFF;">سجل الفواتير</h2>
-              <div style="font-size: 13.5px; color: var(--text-muted); margin-top: 2px;">كل الفواتير المسجلة: <strong style="color: #34D399;">${allInvoices.length}</strong> — افتح أي فاتورة PDF أو اطبعها تاني</div>
+              <div style="font-size: 13.5px; color: var(--text-muted); margin-top: 2px;">${isManager ? `كل الفواتير المسجلة: <strong style="color: #34D399;">${allInvoices.length}</strong> — ` : ''}افتح أي فاتورة PDF أو اطبعها تاني</div>
             </div>
           </div>
           <div style="display: flex; gap: 8px;">
@@ -1706,7 +1728,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
         <div style="background: var(--bg-surface-elevated); border: 1.5px solid var(--border-color); border-radius: 8px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
           <div style="display: flex; flex-direction: column; gap: 3px; min-width: 240px; flex: 1;">
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <strong style="color: #60A5FA; font-size: 14.5px; font-family: monospace;">${inv.id}</strong>
+              <strong style="color: #60A5FA; font-size: 14.5px; font-family: monospace;">${invNo(inv)}</strong>
               <span style="font-size: 12.5px; color: var(--text-muted);">${d.toLocaleDateString('ar-EG')} ${d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span>
               ${inv.satisfaction && SATISFACTION[inv.satisfaction] ? `<span title="${SATISFACTION[inv.satisfaction].label}" style="font-size: 18px;">${SATISFACTION[inv.satisfaction].icon}</span>` : ''}
               ${inv.followUpDate ? `<span style="font-size: 12px; color: #FBBF24;">📅 متابعة ${inv.followUpDate}</span>` : ''}
@@ -1753,7 +1775,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
         if (from && day < from) return false;
         if (to && day > to) return false;
         if (!q) return true;
-        return [inv.id, inv.customerName, inv.customerPhone, inv.carInfo, inv.plateFull, inv.plateLetters, inv.plateNumbers]
+        return [inv.id, inv.invoiceNo, inv.customerName, inv.customerPhone, inv.carInfo, inv.plateFull, inv.plateLetters, inv.plateNumbers]
           .some(v => v && String(v).toLowerCase().includes(q));
       });
 
@@ -1763,8 +1785,19 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
           <div style="font-size: 12px; color: var(--text-muted);">${label}</div>
           <div style="font-size: 17px; font-weight: 900; color: ${color};">${value}</div>
         </div>`;
-      summaryEl.innerHTML = card('عدد الفواتير', filtered.length, '#60A5FA') + card('الإجمالي', money(sum('netTotal')), '#34D399')
-        + card('المحصّل', money(sum('totalPaid')), '#A7F3D0') + card('المتبقي', money(sum('remainingBalance')), '#F87171');
+      if (isManager) {
+        summaryEl.innerHTML = card('عدد الفواتير', filtered.length, '#60A5FA') + card('الإجمالي', money(sum('netTotal')), '#34D399')
+          + card('المحصّل', money(sum('totalPaid')), '#A7F3D0') + card('المتبقي', money(sum('remainingBalance')), '#F87171');
+      } else {
+        // الكاشير مش بيشوف أي إجماليات أو إحصائيات (الأرقام مش موجودة أصلاً في الشاشة)
+        const locked = (label) => `
+          <div style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; padding: 6px 10px; text-align: center; position: relative; overflow: hidden;">
+            <div style="font-size: 12px; color: var(--text-muted);">${label}</div>
+            <div style="font-size: 17px; font-weight: 900; color: var(--text-muted); filter: blur(6px); user-select: none;">00,000 ج.م</div>
+          </div>`;
+        summaryEl.innerHTML = locked('عدد الفواتير') + locked('الإجمالي') + locked('المحصّل') + locked('المتبقي')
+          + `<div style="grid-column: 1 / -1; text-align: center; font-size: 12.5px; color: var(--text-muted);">🔒 الإجماليات والإحصائيات للمدير بس</div>`;
+      }
 
       shown = 0;
       listContainer.innerHTML = filtered.length ? '' : `<div style="text-align: center; padding: 40px; color: var(--text-muted); font-size: 18px;">لا توجد فواتير مطابقة.</div>`;

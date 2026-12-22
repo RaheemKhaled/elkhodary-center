@@ -1570,8 +1570,10 @@ export const cashierView = {
     else if (remainingBalance > 0) paymentStatus = 'partial';
 
     const invoiceId = await db.getNextId('INV', 'maintenance');
+    const invoiceNo = await invoiceService.makeInvoiceNo(this.invoiceDateIso(), customer.phone);
     const invoiceRecord = {
       id: invoiceId,
+      invoiceNo,
       customerId: customer.id, customerName: customer.name, customerPhone: customer.phone,
       carId: car.id, carInfo: `${car.brand} ${car.model || ''}`.trim(),
       plateLetters: plateVal.letters, plateNumbers: plateVal.numbers, plateFull: plateVal.plateFull,
@@ -1615,7 +1617,7 @@ export const cashierView = {
       }
     }
 
-    toast.success(`تم حفظ الفاتورة رقم ${invoiceId} بنجاح 🎉`);
+    toast.success(`تم حفظ الفاتورة رقم ${invoiceNo} بنجاح 🎉`);
     this.lastSavedInvoice = invoiceRecord;
 
     // فتح الفاتورة PDF (وحفظها في فولدر الأسبوع على الديسكتوب)
@@ -1635,7 +1637,7 @@ export const cashierView = {
     const lastSavedBar = container.querySelector('#cashierLastSavedBar');
     const lastSavedText = container.querySelector('#cashierLastSavedText');
     if (!inv || !lastSavedBar || !lastSavedText) return;
-    lastSavedText.innerHTML = `✅ آخر فاتورة: <strong style="color:#FFF;font-family:monospace;font-size:15px;">${inv.id}</strong> للعميل <strong>${inv.customerName}</strong> (${inv.carInfo}) بمبلغ <strong>${inv.netTotal} ج.م</strong>`;
+    lastSavedText.innerHTML = `✅ آخر فاتورة: <strong style="color:#FFF;font-family:monospace;font-size:15px;">${invoiceService.invNo(inv)}</strong> للعميل <strong>${inv.customerName}</strong> (${inv.carInfo}) بمبلغ <strong>${inv.netTotal} ج.م</strong>`;
     lastSavedBar.style.display = 'flex';
     this.updateTodayInvoicesBadge(container);
   },
@@ -1992,6 +1994,11 @@ export const cashierView = {
   },
 
   async updateTodayInvoicesBadge(container) {
+    if (!authService.isManager()) {
+      const b = container.querySelector('#cashierInvoicesCountBadge');
+      if (b) b.style.display = 'none';
+      return;
+    }
     try {
       const today = await invoiceService.getTodayInvoices();
       const badge = container.querySelector('#cashierInvoicesCountBadge');
