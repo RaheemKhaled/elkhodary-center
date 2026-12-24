@@ -11,6 +11,7 @@ import { modal } from '../components/modal.js';
 import { authService } from './authService.js';
 import { inventoryService } from './inventoryService.js';
 import { customerService, SATISFACTION } from './customerService.js';
+import { whatsappService } from './whatsappService.js';
 
 // الكمية/سعر الوحدة/الإجمالي لكل بند في الفاتورة
 // الخدمات اللي ليها عدد (ترصيص، كاوتش) بتطلع بعددها، والباقي (زوايا، عفشة، مخرطة...) بيطلع "-"
@@ -23,6 +24,14 @@ const partTotal = (p) => (Number(p.unitPrice) || 0) * partQty(p) || Number(p.tot
 
 // رقم الفاتورة اللي بيظهر للعميل (الكود الداخلي id بيفضل زي ما هو عشان المزامنة)
 const invNo = (inv) => (inv && (inv.invoiceNo || inv.id)) || '';
+
+const escHtml = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// بعد قفل النافذة: جهّز خانة التليفون لو التذكرة فاضية
+const focusEmptyTicket = () => {
+  const el = document.querySelector('#cashierPhoneInput');
+  if (el && !el.value && !document.querySelector('.modal-overlay.active')) el.focus();
+};
 
 export const invoiceService = {
   invNo,
@@ -261,45 +270,10 @@ export const invoiceService = {
     return await db.get('maintenance', invoiceId);
   },
 
-  // إنشاء رابط مشاركة الفاتورة عبر واتساب بنص عربي واضح ومنظم
-  generateWhatsAppShareUrl(invoice) {
-    if (!invoice || !invoice.customerPhone) return null;
-    let cleanPhone = invoice.customerPhone.replace(/[\s-]/g, '');
-    if (cleanPhone.startsWith('0')) {
-      cleanPhone = '2' + cleanPhone; // إضافة كود مصر الدولي 20
-    }
-
-    const servicesList = (invoice.services || [])
-      .map(s => `• ${s.name}: ${s.price} ج.م`)
-      .join('\n');
-
-    const partsList = (invoice.parts && invoice.parts.length > 0)
-      ? '\n*قطع الغيار:*\n' + invoice.parts.map(p => `• ${p.name} (عدد ${p.quantity}): ${p.totalPrice} ج.م`).join('\n')
-      : '';
-
-    const text = `
-🚗 *مركز الصيانة وضبط الزوايا*
-مرحباً يا فندم: *${invoice.customerName}*
-فاتورة صيانة رقم: *${invNo(invoice)}*
-سيارة: *${invoice.carInfo}* (نمرة: ${invoice.plateFull || (invoice.plateLetters + ' ' + invoice.plateNumbers)})
-التاريخ: ${new Date(invoice.date || invoice.createdAt).toLocaleDateString('ar-EG')}
-
-*الخدمات المنفذة:*
-${servicesList}${partsList}
-
-💵 *الإجمالي النهائي:* ${invoice.netTotal} ج.م
-💰 *المدفوع:* ${invoice.totalPaid} ج.م
-${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.remainingBalance} ج.م\n` : '✅ *تم السداد بالكامل*\n'}
-شكراً لثقتكم ونسعد دائماً بخدمتكم! 🔧
-    `.trim();
-
-    // استخدام api.whatsapp.com/send للتوجه إلى تاب الويب النشطة أو تطبيق واتساب المفتوح
-    return `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(text)}`;
-  },
-
   // طباعة الفاتورة بالطريقة الأصلية الموثوقة 100% بدون فتح أي تبويبات بيضاء أو تهنيج
   async printInvoice(invoice, mode = 'standard') {
-    if (mode !== 'thermal') return this.printStandardInvoice(invoice);
+    // الفاتورة العادية: يختار PDF أو واتساب أو ورق
+    if (mode !== 'thermal') return this.showDeliveryChoice(invoice);
     const printContainer = document.getElementById('printableInvoiceContainer');
     if (!printContainer) {
       console.warn('printableInvoiceContainer not found, calling window.print() directly');
@@ -578,18 +552,99 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
     }, 150);
   },
 
-  // إرسال الفاتورة عبر واتساب مستهدفاً التاب المفتوحة
-  sendWhatsApp(invoice) {
-    const waUrl = this.generateWhatsAppShareUrl(invoice);
-    if (waUrl) {
-      try {
-        // نحدد اسم للنافذة 'WhatsAppTab' لإعادة استخدام نفس التاب المفتوحة للواتساب بدلاً من فتح نوافذ جديدة متكررة
-        window.open(waUrl, 'WhatsAppTab');
-      } catch (err) {
-        console.warn('Auto open whatsapp failed:', err);
-      }
+  // فتح شات العميل بالرسالة ونسخ ملف الفاتورة PDF عشان يتلصق في الشات (Ctrl+V)
+  async sendWhatsApp(invoice) {
+    const stored = (await db.get('maintenance', invoice.id)) || invoice;
+    const phone = whatsappService.phone(stored.customerPhone);
+    if (!phone) { toast.error('رقم تليفون العميل مش صحيح، مينفعش نبعتله على واتساب'); return false; }
+    const text = await whatsappService.buildMessage(stored);
+    if (!this.isDesktop()) {
+      window.open(whatsappService.url(stored, text), 'WhatsAppTab');
+      toast.info('الرسالة جاهزة. إرفاق ملف الـ PDF متاح في برنامج الكمبيوتر بس');
+      return true;
     }
-    return waUrl;
+    try {
+      const { filePath } = await this.saveInvoicePdf(stored, { open: false });
+      await window.desktopAPI.sendWhatsApp({ filePath, phone, text });
+      this.showWhatsAppSteps(stored, text, filePath);
+      return true;
+    } catch (err) {
+      console.error('whatsapp:', err);
+      toast.error(`تعذر تجهيز الفاتورة للواتساب: ${err.message}`);
+      return false;
+    }
+  },
+
+  // خطوات اللصق والإرسال بعد فتح الواتساب
+  showWhatsAppSteps(invoice, text, filePath) {
+    document.querySelector('#waStepsModal')?.remove();
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay active';
+    overlay.id = 'waStepsModal';
+    overlay.style.zIndex = '4100';
+    overlay.innerHTML = `
+      <div class="modal-content delivery-box">
+        <div class="delivery-title">الواتساب اتفتح على ${escHtml(invoice.customerName)}</div>
+        <ol class="wa-steps">
+          <li>دوس على خانة الكتابة في الشات</li>
+          <li>دوس <span dir="ltr"><kbd>Ctrl</kbd> + <kbd>V</kbd></span> عشان ملف الفاتورة ينزل</li>
+          <li>اتأكد من الرسالة ودوس <kbd>Enter</kbd></li>
+        </ol>
+        <div class="delivery-actions">
+          <button type="button" class="btn btn-secondary" id="waCopyFile">نسخ الملف تاني</button>
+          <button type="button" class="btn btn-secondary" id="waCopyText">نسخ الرسالة</button>
+          <button type="button" class="btn btn-success" id="waDone">تمام</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('#waDone').addEventListener('click', () => { overlay.remove(); focusEmptyTicket(); });
+    overlay.querySelector('#waCopyText').addEventListener('click', async () => {
+      try { await window.desktopAPI.copyText(text); toast.success('الرسالة اتنسخت، الصقها في الشات'); } catch (e) { toast.error(e.message); }
+    });
+    overlay.querySelector('#waCopyFile').addEventListener('click', async () => {
+      try { await window.desktopAPI.copyFile(filePath); toast.success('ملف الفاتورة اتنسخ، الصقه في الشات'); } catch (e) { toast.error(e.message); }
+    });
+  },
+
+  // اختيار: فتح PDF، أو إرسال واتساب، أو طباعة على ورق
+  async showDeliveryChoice(invoice, { justSaved = false } = {}) {
+    const inv = (await db.get('maintenance', invoice.id)) || invoice;
+    const message = await whatsappService.buildMessage(inv);
+    const phoneOk = Boolean(whatsappService.phone(inv.customerPhone));
+    document.querySelector('#deliveryChoiceModal')?.remove();
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay active';
+    overlay.id = 'deliveryChoiceModal';
+    overlay.style.zIndex = '4000';
+    overlay.innerHTML = `
+      <div class="modal-content delivery-box">
+        <div class="delivery-title">الفاتورة <span dir="ltr">${escHtml(invNo(inv))}</span>${justSaved ? ' اتحفظت' : ''}</div>
+        <div class="delivery-sub">${escHtml(inv.customerName)} · ${Number(inv.netTotal) || 0} ج.م · عاوز تعمل بيها إيه؟</div>
+        <div class="delivery-grid">
+          <button type="button" class="btn btn-primary delivery-big" id="dlvPdf"><span>📄 فتح PDF</span><small>تتفرج عليها أو تطبعها</small></button>
+          <button type="button" class="btn delivery-big delivery-wa" id="dlvWa" ${phoneOk ? '' : 'disabled'}><span>💬 إرسال واتساب</span><small>${phoneOk ? `الفاتورة PDF لرقم <span dir="ltr">${escHtml(inv.customerPhone)}</span>` : 'رقم العميل مش صحيح'}</small></button>
+        </div>
+        <div class="delivery-label">الرسالة اللي هتتبعت مع الملف:</div>
+        <div class="delivery-msg">${escHtml(message)}</div>
+        <div class="delivery-actions">
+          <button type="button" class="btn btn-secondary" id="dlvPaper">🖨️ طباعة على ورق</button>
+          <button type="button" class="btn btn-secondary" id="dlvClose">إغلاق</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const close = () => { overlay.remove(); focusEmptyTicket(); };
+    const on = (id, fn) => overlay.querySelector(id).addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      try { if ((await fn()) !== false) close(); } finally { btn.disabled = false; }
+    });
+    on('#dlvPdf', () => this.openInvoicePdf(inv).then(() => true));
+    on('#dlvWa', () => this.sendWhatsApp(inv));
+    on('#dlvPaper', () => this.printStandardInvoice(inv).then(() => true));
+    overlay.querySelector('#dlvClose').addEventListener('click', close);
+    overlay.querySelector('#dlvPdf').focus();
+    return overlay;
   },
 
   // فتح الفاتورة بشكل نظيف وواضح في تبويب جديد بدون تشغيل نافذة الطباعة المزعجة تلقائياً
@@ -606,7 +661,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
       centerName: centerNameSetting?.value || 'مركز خالد الخضري لصيانة السيارات',
       centerPhone: centerPhoneSetting?.value || '',
       centerAddress: centerAddressSetting?.value || '',
-      waUrl: this.generateWhatsAppShareUrl(invoice)
+      waUrl: whatsappService.url(invoice, await whatsappService.buildMessage(invoice))
     };
 
     const invoiceHtml = this.buildInvoiceHtml(invoice, mode, meta);
@@ -652,15 +707,6 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
     }
   },
 
-  // للتوافق مع أي استدعاءات قديمة
-  async openInvoicePDFAndWhatsApp(invoice, mode = 'standard', existingTab = null) {
-    if (existingTab && !existingTab.closed) {
-      try { existingTab.close(); } catch (e) {}
-    }
-    this.sendWhatsApp(invoice);
-    await this.openInvoiceDigitalView(invoice, mode);
-  },
-
   // هل البرنامج شغال كنسخة سطح مكتب (Electron) تقدر تحفظ ملفات على الجهاز؟
   isDesktop() {
     return Boolean(window.desktopAPI && window.desktopAPI.isDesktop);
@@ -692,7 +738,7 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
       centerAddress: centerAddressSetting?.value || '',
       centerServices: 'ضبط زوايا - ترصيص - عفشة',
       logos: await this.getLogos(),
-      waUrl: this.generateWhatsAppShareUrl(invoice)
+      waUrl: whatsappService.url(invoice, await whatsappService.buildMessage(invoice))
     };
   },
 
@@ -715,23 +761,17 @@ ${invoice.remainingBalance > 0 ? `⚠️ *المتبقي (آجل):* ${invoice.re
     return res;
   },
 
-  // بعد حفظ فاتورة جديدة: ديسكتوب = حفظ PDF وفتحه، متصفح = فتح صفحة الفاتورة
-  async deliverNewInvoice(invoice, preOpenedTab = null) {
+  // بعد حفظ فاتورة جديدة: الـ PDF بيتحفظ في فولدر الأسبوع، والمستخدم يختار يفتحه أو يبعته واتساب
+  async deliverNewInvoice(invoice) {
     if (this.isDesktop()) {
-      if (preOpenedTab && !preOpenedTab.closed) {
-        try { preOpenedTab.close(); } catch (e) {}
-      }
       try {
-        const res = await this.saveInvoicePdf(invoice, { open: true });
-        toast.success(`📁 تم حفظ الفاتورة PDF:\n${res.filePath}`);
-        return res;
+        await this.saveInvoicePdf(invoice, { open: false });
       } catch (err) {
         console.error('PDF save failed:', err);
         toast.error(`تعذر حفظ ملف PDF: ${err.message}`);
-        return this.openInvoiceDigitalView(invoice, 'standard');
       }
     }
-    return this.openInvoiceDigitalView(invoice, 'standard', preOpenedTab);
+    return this.showDeliveryChoice(invoice, { justSaved: true });
   },
 
   // فتح PDF فاتورة قديمة: لو الملف موجود يفتح، لو مش موجود يتعمل من جديد

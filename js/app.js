@@ -356,6 +356,11 @@ class App {
           this.navigate('cashier');
         }
       }
+      // F6 تذكرة جديدة لعميل جديد في الكاشير
+      if (e.key === 'F6' && this.currentView === 'cashier' && !document.querySelector('.modal-overlay.active')) {
+        e.preventDefault();
+        document.getElementById('btnNewTicketTab')?.click();
+      }
       // F3 لفتح سجل وبحث الفواتير السابقة
       if (e.key === 'F3') {
         e.preventDefault();

@@ -18,6 +18,11 @@ import { EgyptianPlatePicker } from '../components/platePicker.js?v=21';
 import { toast } from '../components/toast.js';
 
 
+// لون لكل تذكرة مفتوحة، ومدة السكون قبل سؤال "أكمل مع مين؟"
+const TICKET_COLORS = ['#F59E0B', '#A855F7', '#10B981', '#38BDF8', '#F472B6', '#A3E635', '#FB7185', '#CBD5E1'];
+const TICKET_IDLE_MS = 60 * 1000;
+const escTicket = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
 export const cashierView = {
   async render(container, params = {}) {
     const [servicesList, partsList, workersList] = await Promise.all([
@@ -108,6 +113,9 @@ export const cashierView = {
         <!-- التذاكر المفتوحة: كل عربية في المركز ليها تذكرة باسم العميل -->
         <div id="cashierTicketTabs" style="display:flex;align-items:center;gap:8px;padding:8px 16px;overflow-x:auto;flex-shrink:0;background:var(--bg-surface);border-bottom:1px solid var(--border-color);"></div>
 
+        <!-- اسم صاحب التذكرة المفتوحة بلون التذكرة: بيفضل ظاهر وانت نازل في الشاشة -->
+        <div id="cashierTicketPlate" class="ticket-plate"></div>
+
         <!-- شريط تنبيه آخر فاتورة تم حفظها (يظهر تلقائياً ويثبت الفاتورة فوراً للوصول السريع) -->
         <div id="cashierLastSavedBar" style="display:none;background:#064E3B;border:1.5px solid #10B981;padding:8px 16px;margin:8px 16px 0;border-radius:8px;justify-content:space-between;align-items:center;flex-shrink:0;">
           <div id="cashierLastSavedText" style="flex:1;min-width:0;color:#D1FAE5;font-weight:800;font-size:14px;"></div>
@@ -128,7 +136,7 @@ export const cashierView = {
         </div>
 
         <!-- الشبكة الرئيسية: إدخال البيانات الموحد -->
-        <div style="display:flex;flex-direction:column;gap:12px;padding:12px 16px;flex:1;overflow-y:auto;min-height:0;max-width:1100px;margin:0 auto;width:100%;">
+        <div id="cashierTicketBody" class="ticket-body" style="display:flex;flex-direction:column;gap:12px;padding:12px 24px;flex:1;overflow-y:auto;min-height:0;width:100%;">
 
           <!-- 1. بيانات العميل والسيارة -->
           <div class="card" style="padding:14px;flex-shrink:0;">
@@ -495,6 +503,7 @@ export const cashierView = {
     if (activeTicket?.data) await this.restoreTicket(container, activeTicket.data);
     this.renderTicketTabs(container);
     this.bindTicketAutosave(container);
+    this.bindTicketGuard(container);
 
     if (params && params.customerId) {
       const profile = await customerService.getCustomerFullProfile(params.customerId);
@@ -1029,11 +1038,7 @@ export const cashierView = {
       });
     }
 
-    container.querySelector('#btnResetCashierForm').addEventListener('click', () => {
-      this.saveActiveTicket();
-      this.openNewTicket();
-      this.render(container);
-    });
+    container.querySelector('#btnResetCashierForm').addEventListener('click', () => this.startNewCustomer(container));
 
     // تاريخ الفاتورة (النهارده افتراضياً، وممكن يتغير لفاتورة قديمة، مش مسموح بتاريخ في المستقبل)
     const dateInput = container.querySelector('#cashierInvoiceDate');
@@ -1091,6 +1096,7 @@ export const cashierView = {
 
     // زر واحد: يفتح نافذة الحساب والمبلغ متحط كاش بالكامل تلقائياً (ويتعدل لو الدفع فودافون/إنستا/آجل)
     container.querySelector('#btnOpenCheckoutModal')?.addEventListener('click', () => {
+      if (document.querySelector('#ticketGuard')) return; // لسه مختارش هيكمل مع مين
       this.openCheckoutModal(container, servicesList);
     });
   },
@@ -1284,33 +1290,9 @@ export const cashierView = {
       if (confirmBtn.disabled || this.isSavingInvoice) return;
       confirmBtn.disabled = true;
       confirmBtn.innerHTML = '<span>⏳ جاري الحفظ...</span>';
-      // فتح التاب فوراً في لحظة نقرة المستخدم لمنع حظر النوافذ المنبثقة من المتصفح
-      let preOpenedTab = null;
-      try {
-        if (!invoiceService.isDesktop()) preOpenedTab = window.open('about:blank', '_blank');
-        if (preOpenedTab) {
-          preOpenedTab.document.write(`
-            <!DOCTYPE html>
-            <html lang="ar" dir="rtl">
-            <head><meta charset="UTF-8"><title>جاري فتح الفاتورة...</title>
-            <style>body{font-family:'Cairo',sans-serif;background:#0F172A;color:#FFF;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-size:22px;font-weight:bold;text-align:center;}</style>
-            </head>
-            <body>
-              <div>
-                <div style="font-size:48px;margin-bottom:12px;">⏳</div>
-                <div>جاري إصدار الفاتورة وتجهيز صفحة الـ PDF...</div>
-              </div>
-            </body>
-            </html>
-          `);
-        }
-      } catch (e) {
-        console.warn('Could not pre-open tab synchronously:', e);
-      }
-
       updateModalCalculations();
       closeModal();
-      await this.processCashierInvoice(container, servicesList, preOpenedTab);
+      await this.processCashierInvoice(container, servicesList);
     });
 
     updateModalCalculations();
@@ -1500,17 +1482,17 @@ export const cashierView = {
     }
   },
 
-  async processCashierInvoice(container, servicesList, preOpenedTab = null) {
+  async processCashierInvoice(container, servicesList) {
     if (this.isSavingInvoice) return;
     this.isSavingInvoice = true;
     try {
-      await this._processCashierInvoice(container, servicesList, preOpenedTab);
+      await this._processCashierInvoice(container, servicesList);
     } finally {
       this.isSavingInvoice = false;
     }
   },
 
-  async _processCashierInvoice(container, servicesList, preOpenedTab = null) {
+  async _processCashierInvoice(container, servicesList) {
     const phoneInput = container.querySelector('#cashierPhoneInput');
     const nameInput = container.querySelector('#cashierNameInput');
     const brandInput = container.querySelector('#cashierCarBrand');
@@ -1620,15 +1602,14 @@ export const cashierView = {
     toast.success(`تم حفظ الفاتورة رقم ${invoiceNo} بنجاح 🎉`);
     this.lastSavedInvoice = invoiceRecord;
 
-    // فتح الفاتورة PDF (وحفظها في فولدر الأسبوع على الديسكتوب)
-    await invoiceService.deliverNewInvoice(invoiceRecord, preOpenedTab);
-
     // التذكرة دي اتقفلت نهائياً (اتعملها فاتورة)، والتذاكر التانية المفتوحة بتفضل زي ما هي
     this.removeTicket(this.activeTicketId);
     this.openNewTicket();
     await this.render(container);
     this.showLastSavedBar(container);
-    container.querySelector('#cashierPhoneInput')?.focus();
+
+    // حفظ الـ PDF في فولدر الأسبوع، وبعدين اختيار: فتح PDF أو إرسال واتساب
+    await invoiceService.deliverNewInvoice(invoiceRecord);
   },
 
   // شريط "آخر فاتورة" فوق التذكرة الجديدة: فتح PDF / طباعة / بون حراري / واتساب
@@ -1808,27 +1789,29 @@ export const cashierView = {
   renderTicketTabs(container) {
     const bar = container.querySelector('#cashierTicketTabs');
     if (!bar) return;
-    const esc = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const esc = escTicket;
+    this.numberTickets();
     bar.innerHTML = `
       <span style="font-size:13px;font-weight:800;color:var(--text-secondary);white-space:nowrap;">🎫 التذاكر المفتوحة (${this.tickets.length}):</span>
       ${this.tickets.map(t => {
         const active = t.id === this.activeTicketId;
+        const empty = this.ticketIsEmpty(t);
         const opened = new Date(t.openedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
         const d = t.data || {};
         const car = [d.car?.brand, d.car?.model].filter(Boolean).join(' ');
         return `
-        <div class="ticket-tab" data-ticket-id="${t.id}" title="${esc(this.ticketLabel(t))}${car ? ' — ' + esc(car) : ''}"
-          style="display:flex;align-items:center;gap:8px;padding:5px 8px 5px 12px;border-radius:10px;cursor:pointer;white-space:nowrap;flex-shrink:0;
-          border:2px solid ${active ? '#60A5FA' : 'var(--border-color)'};background:${active ? 'linear-gradient(135deg,#1D4ED8,#2563EB)' : 'var(--bg-surface-elevated)'};">
-          <div style="line-height:1.25;">
-            <div style="font-size:14px;font-weight:900;color:#fff;max-width:170px;overflow:hidden;text-overflow:ellipsis;">${esc(this.ticketLabel(t))}</div>
-            <div style="font-size:11px;color:${active ? '#DBEAFE' : 'var(--text-muted)'};">من ${opened}${car ? ` · ${esc(car)}` : ''} · ${this.ticketTotal(t)} ج</div>
+        <div class="ticket-tab${active ? ' is-active' : ''}${empty ? ' is-empty' : ''}" data-ticket-id="${t.id}" style="--ticket-color:${this.ticketColor(t)}"
+          title="${esc(this.ticketLabel(t))}${car ? ' — ' + esc(car) : ''} (من ${opened})">
+          <span class="ticket-no">${t.no}</span>
+          <div class="ticket-info">
+            <div class="ticket-name">${empty ? 'عميل جديد (فاضية)' : esc(this.ticketLabel(t))}</div>
+            <div class="ticket-sub">${empty ? 'جاهزة للكتابة' : `${car ? `${esc(car)} · ` : ''}${this.ticketTotal(t)} ج`}</div>
           </div>
-          <button type="button" class="ticket-close" data-ticket-id="${t.id}" title="قفل التذكرة من غير فاتورة"
-            style="background:rgba(0,0,0,0.25);border:none;color:#fff;border-radius:6px;width:22px;height:22px;font-size:12px;cursor:pointer;">✕</button>
+          ${active ? '<span class="ticket-here">بتكتب هنا</span>' : ''}
+          <button type="button" class="ticket-close" data-ticket-id="${t.id}" title="قفل التذكرة من غير فاتورة">✕</button>
         </div>`;
       }).join('')}
-      <button type="button" class="btn btn-success" id="btnNewTicketTab" style="font-size:13px;font-weight:800;min-height:38px;padding:0 12px;flex-shrink:0;">➕ تذكرة جديدة</button>`;
+      <button type="button" class="btn btn-success" id="btnNewTicketTab" style="font-size:14px;font-weight:800;min-height:46px;padding:0 16px;flex-shrink:0;">➕ عميل جديد (F6)</button>`;
 
     bar.querySelectorAll('.ticket-tab').forEach(tab => tab.addEventListener('click', (e) => {
       if (e.target.closest('.ticket-close')) return;
@@ -1838,14 +1821,113 @@ export const cashierView = {
       e.stopPropagation();
       this.closeTicketWithConfirm(container, btn.dataset.ticketId);
     }));
-    bar.querySelector('#btnNewTicketTab')?.addEventListener('click', () => {
-      this.saveActiveTicket();
-      this.openNewTicket();
-      this.render(container);
+    bar.querySelector('#btnNewTicketTab')?.addEventListener('click', () => this.startNewCustomer(container));
+    this.paintTicketIdentity(container);
+  },
+
+  // تذكرة فاضية جديدة لعميل جديد، والتذكرة الحالية بتفضل محفوظة
+  async startNewCustomer(container) {
+    this.saveActiveTicket();
+    this.openNewTicket();
+    this.touchTicket();
+    await this.render(container);
+    container.querySelector('#cashierPhoneInput')?.focus();
+  },
+
+  // رقم ولون ثابتين لكل تذكرة طول ما هي مفتوحة (أول رقم فاضي)
+  numberTickets() {
+    for (const t of this.tickets) {
+      if (t.no) continue;
+      const used = new Set(this.tickets.map(x => x.no));
+      let n = 1;
+      while (used.has(n)) n++;
+      t.no = n;
+    }
+  },
+
+  ticketColor(t) {
+    return TICKET_COLORS[((t?.no || 1) - 1) % TICKET_COLORS.length];
+  },
+
+  // الشريط الملون والإطار حوالين الشاشة
+  paintTicketIdentity(container) {
+    const t = this.getActiveTicket();
+    const plate = container.querySelector('#cashierTicketPlate');
+    const body = container.querySelector('#cashierTicketBody');
+    if (!t || !plate || !body) return;
+    const color = this.ticketColor(t);
+    plate.style.setProperty('--ticket-color', color);
+    body.style.setProperty('--ticket-color', color);
+    plate.style.top = `${document.querySelector('header')?.offsetHeight || 0}px`;
+    const d = t.data || {};
+    const car = [d.car?.brand, d.car?.model].filter(Boolean).join(' ');
+    plate.innerHTML = this.ticketIsEmpty(t)
+      ? `<span class="ticket-plate-no">تذكرة ${t.no}</span><span class="ticket-plate-name">عميل جديد: التذكرة فاضية، اكتب براحتك</span>`
+      : `<span class="ticket-plate-no">تذكرة ${t.no}</span><span class="ticket-plate-name">${escTicket(this.ticketLabel(t))}</span><span>${escTicket(car)}</span><span class="ticket-plate-phone" dir="ltr">${escTicket(d.customer?.phone)}</span>`;
+  },
+
+  // ===== سؤال "أكمل مع مين؟" لو تذكرة مكتوبة اتسابت دقيقة =====
+  touchTicket() { this.lastTicketTouch = Date.now(); },
+
+  bindTicketGuard(container) {
+    if (this._guardBound) return;
+    this._guardBound = true;
+    const touch = (e) => {
+      if (document.querySelector('#ticketGuard')) return;
+      // بعد دقيقة سكون: أول لمسة بتسأل الأول بدل ما تكتب على العميل القديم
+      if (this.checkTicketGuard(container)) {
+        if (e.target.closest?.('#cashierTicketBody')) { e.preventDefault(); e.stopPropagation(); }
+        return;
+      }
+      this.touchTicket();
+    };
+    ['pointerdown', 'keydown', 'wheel'].forEach(ev => document.addEventListener(ev, touch, { capture: true, passive: false }));
+    setInterval(() => this.checkTicketGuard(container), 5000);
+  },
+
+  checkTicketGuard(container) {
+    if (Date.now() - (this.lastTicketTouch || 0) < TICKET_IDLE_MS) return false;
+    if (this.isSavingInvoice || !this.tickets || !container.querySelector('#cashierTicketBody')) return false;
+    if (document.querySelector('.modal-overlay.active') || document.querySelector('#ticketGuard')) return false;
+    this.saveActiveTicket();
+    const t = this.getActiveTicket();
+    if (this.ticketIsEmpty(t)) return false;
+    this.showTicketGuard(container, t);
+    return true;
+  },
+
+  showTicketGuard(container, t) {
+    document.activeElement?.blur?.();
+    const body = container.querySelector('#cashierTicketBody');
+    body.inert = true;
+    const d = t.data || {};
+    const car = [d.car?.brand, d.car?.model].filter(Boolean).join(' ');
+    const guard = document.createElement('div');
+    guard.id = 'ticketGuard';
+    guard.className = 'ticket-guard';
+    guard.style.setProperty('--ticket-color', this.ticketColor(t));
+    guard.innerHTML = `
+      <div class="ticket-guard-box" role="dialog" aria-label="صاحب التذكرة المفتوحة">
+        <div class="ticket-guard-hint">التذكرة المفتوحة دي بتاعة</div>
+        <div class="ticket-guard-name">${escTicket(this.ticketLabel(t))}</div>
+        <div class="ticket-guard-car">${escTicket([car, this.ticketTotal(t) + ' ج'].filter(Boolean).join(' · '))}</div>
+        <div class="ticket-guard-actions">
+          <button type="button" class="btn ticket-guard-keep" id="guardKeep">أكمل مع ${escTicket(this.ticketLabel(t))}</button>
+          <button type="button" class="btn btn-success" id="guardNew">➕ ده عميل جديد</button>
+        </div>
+      </div>`;
+    container.querySelector('.cashier-screen').appendChild(guard);
+    guard.style.top = `${Math.max(0, container.querySelector('#cashierTicketPlate').getBoundingClientRect().bottom)}px`;
+    guard.querySelector('#guardKeep').addEventListener('click', () => {
+      this.touchTicket();
+      guard.remove();
+      body.inert = false;
     });
+    guard.querySelector('#guardNew').addEventListener('click', () => this.startNewCustomer(container));
   },
 
   switchTicket(container, id) {
+    this.touchTicket();
     this.saveActiveTicket();
     this.activeTicketId = id;
     this.persistTickets();
@@ -2007,74 +2089,4 @@ export const cashierView = {
       console.warn('Could not update badge:', e);
     }
   },
-
-  showPostCashierPrintModal(invoice, parentContainer) {
-    const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay active';
-
-    const waUrl = invoiceService.generateWhatsAppShareUrl(invoice);
-
-    overlay.innerHTML = `
-      <div class="modal-content" style="max-width:560px;text-align:center;padding:26px;">
-        <div style="font-size:52px;margin-bottom:8px;">🎉</div>
-        <h2 style="font-size:26px;font-weight:900;color:#34D399;margin-bottom:6px;">تم إصدار الفاتورة بنجاح!</h2>
-        <p style="font-size:16px;color:var(--text-secondary);margin-bottom:18px;">
-          رقم الفاتورة: <strong>${invoice.id}</strong> | العميل: <strong>${invoice.customerName}</strong><br>
-          المطلوب: <strong>${invoice.netTotal} ج.م</strong> | المدفوع: <strong>${invoice.totalPaid} ج.م</strong>
-        </p>
-
-        <!-- أزرار العرض الإلكتروني والواتساب والطباعة -->
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
-          <button type="button" class="btn btn-primary" id="btnOpenDigitalPDF"
-            style="grid-column:1/-1;font-size:18px;font-weight:900;padding:14px;justify-content:center;gap:10px;background:linear-gradient(135deg, #2563EB, #1D4ED8);border:2px solid #60A5FA;box-shadow:0 6px 18px rgba(37,99,235,0.4);">
-            <span>📸</span>
-            <span>عرض الفاتورة PDF في تاب مستقلة (لتصوير الموبايل)</span>
-          </button>
-
-          ${waUrl ? `
-            <a href="${waUrl}" target="WhatsAppTab" class="btn btn-success"
-              style="grid-column:1/-1;font-size:17px;font-weight:900;padding:12px;text-decoration:none;justify-content:center;gap:10px;background:linear-gradient(135deg, #10B981, #059669);border:2px solid #34D399;color:#FFFFFF;border-radius:10px;box-shadow:0 6px 18px rgba(16,185,129,0.4);">
-              <span>📱</span>
-              <span>إرسال واتساب للعميل في التاب المفتوحة (${invoice.customerPhone})</span>
-            </a>
-          ` : ''}
-
-          <button type="button" class="btn btn-secondary" id="btnA5PrintFast" style="font-size:16px;font-weight:800;padding:12px;justify-content:center;">
-            📄 طباعة ورقية A4
-          </button>
-
-          <button type="button" class="btn btn-secondary" id="btnThermalPrintFast" style="font-size:16px;font-weight:800;padding:12px;justify-content:center;">
-            🖨️ طباعة بون حراري
-          </button>
-        </div>
-
-        <button type="button" class="btn btn-secondary" id="btnNextCustomer" style="width:100%;font-size:17px;font-weight:800;padding:12px;background:rgba(255,255,255,0.08);border:1px solid var(--border-color);">
-          ➕ فاتورة جديدة للزبون التالي
-        </button>
-      </div>
-    `;
-
-    document.body.appendChild(overlay);
-
-    // فتح العرض الإلكتروني PDF
-    overlay.querySelector('#btnOpenDigitalPDF').addEventListener('click', async () => {
-      await invoiceService.openInvoicePdf(invoice);
-    });
-
-    // طباعة A4
-    overlay.querySelector('#btnA5PrintFast').addEventListener('click', async () => {
-      await invoiceService.printInvoice(invoice, 'standard');
-    });
-
-    // بون حراري
-    overlay.querySelector('#btnThermalPrintFast').addEventListener('click', async () => {
-      await invoiceService.printInvoice(invoice, 'thermal');
-    });
-
-    // عميل تالي
-    overlay.querySelector('#btnNextCustomer').addEventListener('click', () => {
-      overlay.remove();
-      this.render(parentContainer);
-    });
-  }
 };

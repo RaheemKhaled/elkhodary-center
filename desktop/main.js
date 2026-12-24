@@ -4,7 +4,8 @@
  * - حفظ الفواتير PDF تلقائياً في: المستندات\فواتير المركز\<أسبوع>\<تاريخ> - <رقم الفاتورة>.pdf
  */
 
-import { app, BrowserWindow, ipcMain, shell, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, dialog, clipboard } from 'electron';
+import { execFile } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -125,7 +126,33 @@ async function renderHtmlToPdf(html) {
   }
 }
 
+// نسخ ملف (مش نص) للحافظة عشان يتلصق في الواتساب بـ Ctrl+V. المسار بيتبعت كمتغير بيئة، مش جوه الأمر
+function copyFileToClipboard(filePath) {
+  const full = path.resolve(String(filePath || ''));
+  const inRoot = !path.relative(invoicesRoot(), full).startsWith('..') && !path.isAbsolute(path.relative(invoicesRoot(), full));
+  if (!inRoot || !/\.pdf$/i.test(full) || !fs.existsSync(full)) return Promise.reject(new Error('ملف الفاتورة مش موجود'));
+  const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  return new Promise((resolve, reject) => {
+    execFile(ps, ['-NoProfile', '-NonInteractive', '-Command', 'Set-Clipboard -LiteralPath $env:ALMARKAZ_PDF -ErrorAction Stop'],
+      { env: { ...process.env, ALMARKAZ_PDF: full }, windowsHide: true, timeout: 15000 },
+      (err) => (err ? reject(new Error('تعذر نسخ ملف الفاتورة')) : resolve(true)));
+  });
+}
+
 function registerIpc() {
+  ipcMain.handle('whatsapp:copyFile', (_e, filePath) => copyFileToClipboard(filePath));
+  ipcMain.handle('whatsapp:copyText', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
+
+  // برنامج الواتساب لو متثبت على الجهاز، وإلا واتساب ويب
+  ipcMain.handle('whatsapp:send', async (_e, { filePath, phone, text } = {}) => {
+    if (!/^\d{11,15}$/.test(String(phone || ''))) throw new Error('رقم التليفون مش صحيح');
+    await copyFileToClipboard(filePath);
+    const query = `phone=${phone}&text=${encodeURIComponent(String(text || ''))}`;
+    const hasApp = Boolean(app.getApplicationNameForProtocol('whatsapp://'));
+    await shell.openExternal(hasApp ? `whatsapp://send?${query}` : `https://web.whatsapp.com/send?${query}`);
+    return { app: hasApp };
+  });
+
   ipcMain.handle('invoice:savePdf', async (_e, payload) => {
     const { html, invoiceId, date, open = true } = payload || {};
     if (!html || !invoiceId) throw new Error('بيانات الفاتورة غير مكتملة');

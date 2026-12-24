@@ -797,3 +797,57 @@
   border-color: rgba(255, 255, 255, 0.18);
 }
 
+
+/* ===== تذاكر الكاشير: لون ورقم لكل تذكرة ===== */
+.ticket-tab { display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 8px; border-radius: 12px; cursor: pointer; white-space: nowrap; flex-shrink: 0; border: 2px solid var(--ticket-color); background: var(--bg-surface-elevated); color: #fff; }
+.ticket-tab.is-empty { border-style: dashed; }
+.ticket-tab.is-active { border-style: solid; background: var(--ticket-color); color: #0B1120; }
+.ticket-no { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 17px; font-weight: 900; background: var(--ticket-color); color: #0B1120; }
+.ticket-tab.is-active .ticket-no { background: #0B1120; color: var(--ticket-color); }
+.ticket-info { line-height: 1.3; }
+.ticket-name { font-size: 15px; font-weight: 900; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.ticket-sub { font-size: 12px; font-weight: 700; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.ticket-here { font-size: 12px; font-weight: 900; background: #0B1120; color: #fff; border-radius: 8px; padding: 3px 8px; }
+.ticket-close { background: rgba(0, 0, 0, 0.3); border: none; color: #fff; border-radius: 6px; width: 26px; height: 26px; font-size: 12px; cursor: pointer; }
+.ticket-plate { position: sticky; z-index: 40; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 8px 20px; background: var(--ticket-color); color: #0B1120; font-size: 16px; font-weight: 900; }
+.ticket-plate-no { font-size: 15px; background: #0B1120; color: var(--ticket-color); border-radius: 8px; padding: 2px 12px; white-space: nowrap; }
+.ticket-plate-name { font-size: 21px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticket-plate-phone { margin-right: auto; }
+.ticket-body { box-shadow: inset 8px 0 0 var(--ticket-color), inset -8px 0 0 var(--ticket-color); }
+.ticket-guard { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: rgba(11, 17, 32, 0.82); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 16px; }
+.ticket-guard-box { width: min(660px, 100%); background: var(--bg-surface-elevated); border: 3px solid var(--ticket-color); border-radius: 20px; padding: 28px 34px; text-align: center; font-weight: 700; }
+.ticket-guard-hint { font-size: 17px; color: var(--text-secondary); }
+.ticket-guard-name { font-size: 34px; font-weight: 900; color: var(--ticket-color); }
+.ticket-guard-car { font-size: 17px; margin-bottom: 22px; }
+.ticket-guard-actions { display: flex; gap: 14px; }
+.ticket-guard-actions .btn { flex: 1; min-height: 64px; font-size: 19px; font-weight: 900; }
+.ticket-guard-keep { background: var(--ticket-color); color: #0B1120; }
+
+/* ===== اختيار PDF أو واتساب ===== */
+.modal-content.delivery-box { max-width: 760px; padding: 26px 30px; border-width: 1px; }
+.delivery-title { font-size: 24px; font-weight: 900; color: #fff; }
+.delivery-sub { font-size: 16px; color: var(--text-secondary); margin-bottom: 18px; }
+.delivery-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.delivery-big { min-height: 104px; display: flex; flex-direction: column; justify-content: center; gap: 4px; font-size: 20px; font-weight: 900; }
+.delivery-big small { font-size: 14px; font-weight: 600; }
+.delivery-wa { background: #047857; color: #fff; }
+.delivery-wa:hover { background: #065F46; }
+.delivery-big:disabled { opacity: 0.5; cursor: not-allowed; }
+.delivery-label { margin-top: 18px; font-size: 14px; font-weight: 800; color: var(--text-secondary); }
+.delivery-msg { margin-top: 6px; background: #075E54; color: #fff; border-radius: 14px; padding: 12px 16px; font-size: 16px; line-height: 1.8; white-space: pre-line; overflow-wrap: anywhere; }
+.delivery-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.delivery-actions .btn { min-height: 44px; font-size: 15px; }
+.wa-steps { margin: 16px 0; padding-inline-start: 26px; font-size: 19px; font-weight: 700; line-height: 2.2; }
+.wa-steps kbd { font: inherit; font-weight: 900; background: #fff; color: #0B1120; border-radius: 6px; padding: 1px 10px; }
+
+/* ===== محرر رسالة الواتساب ===== */
+.wa-editor { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 12px; }
+#waTemplateInput { width: 100%; min-height: 190px; font-size: 16px; line-height: 1.9; resize: vertical; }
+.wa-hint { font-size: 14px; color: var(--text-secondary); margin: 10px 0 6px; }
+.wa-fields { display: flex; flex-wrap: wrap; gap: 6px; }
+.wa-field { min-height: 32px; font-size: 13.5px; padding: 0 12px; border-radius: 16px; }
+.wa-phone { background: #0B141A; border-radius: 14px; padding: 18px; }
+.wa-bubble { background: #005C4B; color: #fff; border-radius: 12px; padding: 10px 14px; }
+.wa-file { background: rgba(0, 0, 0, 0.25); border-radius: 8px; padding: 10px; font-size: 14px; font-weight: 800; }
+.wa-text { white-space: pre-line; overflow-wrap: anywhere; font-size: 15.5px; line-height: 1.8; margin-top: 8px; }
+@media (max-width: 900px) { .wa-editor { grid-template-columns: 1fr; } }

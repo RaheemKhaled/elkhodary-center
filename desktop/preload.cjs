@@ -9,6 +9,10 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   // حفظ الفاتورة PDF في فولدر الأسبوع وفتحها
   saveInvoicePdf: (payload) => ipcRenderer.invoke('invoice:savePdf', payload),
   saveReportPdf: (payload) => ipcRenderer.invoke('report:savePdf', payload),
+  // واتساب: نسخ ملف الفاتورة وفتح شات العميل بالرسالة
+  sendWhatsApp: (payload) => ipcRenderer.invoke('whatsapp:send', payload),
+  copyFile: (filePath) => ipcRenderer.invoke('whatsapp:copyFile', filePath),
+  copyText: (text) => ipcRenderer.invoke('whatsapp:copyText', text),
   // فتح ملف PDF محفوظ مسبقاً (يرجع false لو الملف مش موجود)
   openPdf: (filePath) => ipcRenderer.invoke('invoice:openPdf', filePath),
   // فتح فولدر الفواتير

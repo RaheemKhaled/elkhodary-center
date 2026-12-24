@@ -13,6 +13,7 @@ import { toast } from '../components/toast.js';
 import { modal } from '../components/modal.js';
 import { localBackupService } from '../services/localBackupService.js';
 import { suggestionService, SUGGESTION_KINDS } from '../services/suggestionService.js';
+import { whatsappService, WA_FIELDS, DEFAULT_WA_TEMPLATE } from '../services/whatsappService.js';
 
 export const settingsView = {
   async render(container) {
@@ -189,6 +190,27 @@ export const settingsView = {
                 `).join('')}
               </tbody>
             </table>
+          </div>
+        </div>
+
+        <!-- رسالة الواتساب مع الفاتورة -->
+        <div class="card" id="waTemplateCard">
+          <h2 class="card-title"><span>💬</span><span>رسالة الواتساب مع الفاتورة (للمدير بس)</span></h2>
+          <div class="wa-editor">
+            <div>
+              <label class="form-label" for="waTemplateInput">اكتب الرسالة:</label>
+              <textarea id="waTemplateInput" class="form-control" rows="6"></textarea>
+              <div class="wa-hint">دوس على أي بيان عشان يتضاف في الرسالة:</div>
+              <div class="wa-fields">${WA_FIELDS.map(f => `<button type="button" class="btn btn-secondary wa-field" data-field="${f}">+ ${f}</button>`).join('')}</div>
+            </div>
+            <div>
+              <div class="form-label">شكلها عند العميل:</div>
+              <div class="wa-phone"><div class="wa-bubble"><div class="wa-file">📄 <span dir="ltr">241226-01.pdf</span></div><div id="waTemplatePreview" class="wa-text"></div></div></div>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
+            <button type="button" class="btn btn-primary" id="btnSaveWaTemplate">حفظ الرسالة</button>
+            <button type="button" class="btn btn-secondary" id="btnResetWaTemplate">رجوع للرسالة الأصلية</button>
           </div>
         </div>
 
@@ -464,6 +486,30 @@ export const settingsView = {
       } catch (err) {
         toast.warning(err.message);
       }
+    });
+
+    // رسالة الواتساب: كتابة ومعاينة وحفظ
+    const waInput = container.querySelector('#waTemplateInput');
+    const waPreview = container.querySelector('#waTemplatePreview');
+    const waSample = { customerName: 'أحمد سمير', invoiceNo: '241226-01', carInfo: 'كيا سيراتو', plateFull: 'أ ب ج 1234', netTotal: 120, totalPaid: 100, remainingBalance: 20 };
+    const paintWa = () => {
+      waPreview.textContent = whatsappService.fill(waInput.value, waSample, container.querySelector('#centerNameInput')?.value.trim());
+    };
+    whatsappService.getTemplate().then(t => { waInput.value = t; paintWa(); });
+    waInput.addEventListener('input', paintWa);
+    container.querySelectorAll('.wa-field').forEach(b => b.addEventListener('click', () => {
+      waInput.setRangeText(`{${b.dataset.field}}`, waInput.selectionStart, waInput.selectionEnd, 'end');
+      waInput.focus();
+      paintWa();
+    }));
+    container.querySelector('#btnResetWaTemplate').addEventListener('click', () => {
+      waInput.value = DEFAULT_WA_TEMPLATE;
+      paintWa();
+      toast.info('رجعت الرسالة الأصلية. دوس حفظ عشان تتثبت');
+    });
+    container.querySelector('#btnSaveWaTemplate').addEventListener('click', async () => {
+      if (!authService.isManager()) { toast.error('تعديل الرسالة للمدير بس'); return; }
+      try { await whatsappService.saveTemplate(waInput.value); toast.success('تم حفظ رسالة الواتساب'); } catch (e) { toast.error(e.message); }
     });
 
     // حفظ بيانات المركز
