@@ -19,6 +19,7 @@ import { inventoryView } from './views/inventoryView.js?v=30';
 import { suppliersView } from './views/suppliersView.js?v=30';
 import { reportsView } from './views/reportsView.js?v=30';
 import { workersView } from './views/workersView.js?v=30';
+import { fontService } from './services/fontService.js';
 import { settingsView } from './views/settingsView.js?v=30';
 import { loginView } from './views/loginView.js?v=30';
 
@@ -50,6 +51,7 @@ class App {
       // 1. فتح قاعدة البيانات وحقن البيانات التجريبية إن كانت فارغة
       await db.init();
       await seedDatabaseIfEmpty();
+      fontService.start(); // في الخلفية: الفتح مش بيستنى النت
 
       // نسخ احتياطي يومي تلقائي على الجهاز (نسخة الديسكتوب)
       localBackupService.start();

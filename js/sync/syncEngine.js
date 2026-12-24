@@ -13,6 +13,8 @@ const LOCAL_ONLY_STORES = new Set(['settings', 'users', 'syncQueue']);
 const BATCH_SIZE = 25;
 const POLL_MS = 20000;
 const PULL_MS = 60000;
+const NET_TIMEOUT_MS = 60000; // نت مقطوع بس الشبكة شغالة: منستناش للأبد
+const isNetworkError = (e) => e instanceof TypeError || e?.name === 'TimeoutError' || e?.name === 'AbortError';
 const PULL_CURSOR_KEY = 'syncPullCursor';
 // الجداول اللي بتتسحب من الأجهزة التانية
 const PULLABLE_STORES = new Set([
@@ -188,7 +190,8 @@ class SyncEngine {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ action: 'sync_batch', deviceId: db.deviceId, operations: batch }),
-          redirect: 'follow'
+          redirect: 'follow',
+          signal: AbortSignal.timeout(NET_TIMEOUT_MS)
         });
         if (!response.ok) throw new Error(`خطأ في استجابة الخادم: ${response.status}`);
 
@@ -223,7 +226,7 @@ class SyncEngine {
       this.consecutiveFailures += 1;
       const backoff = Math.min(5 * 60000, 5000 * Math.pow(2, this.consecutiveFailures - 1));
       this.nextAllowedAt = Date.now() + backoff;
-      if (error instanceof TypeError) this.isOnline = false; // فشل شبكة
+      if (isNetworkError(error)) this.isOnline = false; // فشل شبكة
     } finally {
       this.isSyncing = false;
       this.notifyStatus();
@@ -255,7 +258,7 @@ class SyncEngine {
 
       for (let page = 0; page < 50; page++) {
         const sep = this.webhookUrl.includes('?') ? '&' : '?';
-        const res = await fetch(`${this.webhookUrl}${sep}action=pull&after=${cursor}&limit=500`, { redirect: 'follow' });
+        const res = await fetch(`${this.webhookUrl}${sep}action=pull&after=${cursor}&limit=500`, { redirect: 'follow', signal: AbortSignal.timeout(NET_TIMEOUT_MS) });
         if (!res.ok) throw new Error(`pull HTTP ${res.status}`);
         const data = await res.json();
 
@@ -289,7 +292,7 @@ class SyncEngine {
         window.dispatchEvent(new CustomEvent('sync:pulled', { detail: { count: applied } }));
       }
     } catch (err) {
-      if (err instanceof TypeError) this.isOnline = false; // مفيش نت فعلاً
+      if (isNetworkError(err)) this.isOnline = false; // مفيش نت فعلاً
       console.warn('⚠️ تعذر سحب التحديثات من Google Sheets:', err.message);
     } finally {
       this.isPulling = false;

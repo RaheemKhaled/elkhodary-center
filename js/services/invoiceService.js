@@ -12,6 +12,7 @@ import { authService } from './authService.js';
 import { inventoryService } from './inventoryService.js';
 import { customerService, SATISFACTION } from './customerService.js';
 import { whatsappService } from './whatsappService.js';
+import { fontService } from './fontService.js';
 
 // الكمية/سعر الوحدة/الإجمالي لكل بند في الفاتورة
 // الخدمات اللي ليها عدد (ترصيص، كاوتش) بتطلع بعددها، والباقي (زوايا، عفشة، مخرطة...) بيطلع "-"
@@ -743,7 +744,14 @@ export const invoiceService = {
   },
 
   // حفظ الفاتورة PDF في فولدر الأسبوع على الجهاز (نسخة الديسكتوب) وفتحها تلقائياً
-  async saveInvoicePdf(invoice, { open = true } = {}) {
+  // ملف واحد في المرة: لو الفاتورة لسه بتتحفظ في الخلفية، الطلب التاني بيستناها
+  saveInvoicePdf(invoice, opts) {
+    const job = (this._pdfQueue || Promise.resolve()).then(() => this._saveInvoicePdf(invoice, opts));
+    this._pdfQueue = job.catch(() => {});
+    return job;
+  },
+
+  async _saveInvoicePdf(invoice, { open = true } = {}) {
     const meta = await this.getCenterMeta(invoice);
     const html = this.buildInvoiceHtml(invoice, 'standard', meta);
     const res = await window.desktopAPI.saveInvoicePdf({
@@ -763,13 +771,12 @@ export const invoiceService = {
 
   // بعد حفظ فاتورة جديدة: الـ PDF بيتحفظ في فولدر الأسبوع، والمستخدم يختار يفتحه أو يبعته واتساب
   async deliverNewInvoice(invoice) {
+    // الـ PDF في الخلفية: الاختيار بيظهر فوراً من غير انتظار
     if (this.isDesktop()) {
-      try {
-        await this.saveInvoicePdf(invoice, { open: false });
-      } catch (err) {
+      this.saveInvoicePdf(invoice, { open: false }).catch((err) => {
         console.error('PDF save failed:', err);
         toast.error(`تعذر حفظ ملف PDF: ${err.message}`);
-      }
+      });
     }
     return this.showDeliveryChoice(invoice, { justSaved: true });
   },
@@ -950,7 +957,7 @@ export const invoiceService = {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>فاتورة ${esc(invNo(invoice))} - ${esc(invoice.customerName)}</title>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap');
+  ${fontService.css()}
   :root { --navy: #0F2A4A; --blue: #1D4ED8; --sky: #EEF4FF; --line: #D8E1EE; --muted: #5B6B80; --green: #047857; --red: #B91C1C; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: #E2E8F0; }
@@ -1083,7 +1090,7 @@ export const invoiceService = {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>فاتورة صيانة #${invoice.id} - ${invoice.customerName}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap');
+    ${fontService.css()}
 
     * {
       box-sizing: border-box;

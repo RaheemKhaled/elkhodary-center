@@ -3,7 +3,6 @@
  * ملف التنسيقات الأساسي والتصميم عالي التباين (RTL)
  */
 
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap');
 
 :root {
   --font-family: 'Cairo', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;

@@ -97,6 +97,14 @@ function storageInfo() {
   };
 }
 
+function withTimeout(promise, ms) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_r, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); })
+  ]).finally(() => clearTimeout(timer));
+}
+
 async function renderHtmlToPdf(html) {
   const tmpFile = path.join(app.getPath('temp'), `almarkaz-invoice-${Date.now()}.html`);
   fs.writeFileSync(tmpFile, html, 'utf-8');
@@ -109,17 +117,21 @@ async function renderHtmlToPdf(html) {
   });
 
   try {
-    await win.loadFile(tmpFile);
+    // حد أقصى للتحميل: أي حاجة خارجية متعلقة (نت مقطوع) متوقفش حفظ الفاتورة
+    await withTimeout(win.loadFile(tmpFile), 8000).catch((err) => {
+      if (err.message !== 'timeout') throw err;
+      console.warn('PDF page load timed out, printing what is ready');
+    });
     // انتظار تحميل الخطوط (مع حد أقصى لو مفيش نت)
     await win.webContents.executeJavaScript(
       'Promise.race([document.fonts ? document.fonts.ready : Promise.resolve(), new Promise(r => setTimeout(r, 2500))]).then(() => true)'
     ).catch(() => true);
-    return await win.webContents.printToPDF({
+    return await withTimeout(win.webContents.printToPDF({
       pageSize: 'A4',
       printBackground: true,
       preferCSSPageSize: true,
       margins: { marginType: 'none' }
-    });
+    }), 20000);
   } finally {
     win.destroy();
     fs.unlink(tmpFile, () => {});

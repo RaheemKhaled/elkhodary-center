@@ -1485,11 +1485,14 @@ export const cashierView = {
   async processCashierInvoice(container, servicesList) {
     if (this.isSavingInvoice) return;
     this.isSavingInvoice = true;
+    let saved = null;
     try {
-      await this._processCashierInvoice(container, servicesList);
+      saved = await this._processCashierInvoice(container, servicesList);
     } finally {
       this.isSavingInvoice = false;
     }
+    // التذكرة اتقفلت خلاص: الـ PDF والاختيار بعدها، فأي تأخير فيهم مش بيعطل التذكرة الجديدة
+    if (saved) await invoiceService.deliverNewInvoice(saved);
   },
 
   async _processCashierInvoice(container, servicesList) {
@@ -1578,6 +1581,11 @@ export const cashierView = {
 
     await db.add('maintenance', invoiceRecord);
 
+    // الفاتورة اتسجلت: التذكرة بتتقفل فوراً عشان متتسجلش مرة تانية لو حصل تعليق أو البرنامج اتقفل
+    this.lastSavedInvoice = invoiceRecord;
+    this.removeTicket(this.activeTicketId);
+    this.openNewTicket();
+
     // أي شكوى/عفشة/صيانة قادمة جديدة بتتضاف لاقتراحات الكتابة
     try {
       for (const p of String(invoiceRecord.problem || '').split('،')) {
@@ -1600,16 +1608,9 @@ export const cashierView = {
     }
 
     toast.success(`تم حفظ الفاتورة رقم ${invoiceNo} بنجاح 🎉`);
-    this.lastSavedInvoice = invoiceRecord;
-
-    // التذكرة دي اتقفلت نهائياً (اتعملها فاتورة)، والتذاكر التانية المفتوحة بتفضل زي ما هي
-    this.removeTicket(this.activeTicketId);
-    this.openNewTicket();
     await this.render(container);
     this.showLastSavedBar(container);
-
-    // حفظ الـ PDF في فولدر الأسبوع، وبعدين اختيار: فتح PDF أو إرسال واتساب
-    await invoiceService.deliverNewInvoice(invoiceRecord);
+    return invoiceRecord;
   },
 
   // شريط "آخر فاتورة" فوق التذكرة الجديدة: فتح PDF / طباعة / بون حراري / واتساب
@@ -1769,6 +1770,7 @@ export const cashierView = {
   },
 
   saveActiveTicket() {
+    if (this.isSavingInvoice) return; // بيانات الفاتورة اللي بتتحفظ متتكتبش في تذكرة تانية
     const t = this.getActiveTicket();
     if (!t || !this.currentData) return;
     t.data = JSON.parse(JSON.stringify(this.currentData));

@@ -3,6 +3,7 @@
  * فيه: التحصيل حسب طريقة الدفع، المصروفات، الصافي، الآجل، الخدمات، الصنايعية، وكل الفواتير.
  */
 
+import { fontService } from './fontService.js';
 import { db } from '../db/indexeddb.js';
 import { financeService, PAYMENT_METHODS, EXPENSE_CATEGORIES } from './financeService.js';
 import { toast } from '../components/toast.js';
@@ -18,7 +19,7 @@ export const reportPdfService = {
     return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">
 <title>تقرير ${esc(sum.range.label)}</title>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
+  ${fontService.css()}
   * { box-sizing: border-box; }
   body { font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; color: #0F172A; margin: 0; padding: 18px 22px; font-size: 12.5px; }
   h1 { font-size: 20px; margin: 0; } h2 { font-size: 15px; margin: 16px 0 6px; border-bottom: 2px solid #0F172A; padding-bottom: 3px; }
