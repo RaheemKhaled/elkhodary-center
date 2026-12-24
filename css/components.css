@@ -851,3 +851,29 @@
 .wa-file { background: rgba(0, 0, 0, 0.25); border-radius: 8px; padding: 10px; font-size: 14px; font-weight: 800; }
 .wa-text { white-space: pre-line; overflow-wrap: anywhere; font-size: 15.5px; line-height: 1.8; margin-top: 8px; }
 @media (max-width: 900px) { .wa-editor { grid-template-columns: 1fr; } }
+
+/* ===== الفواتير المكررة ===== */
+.modal-content.dup-box { max-width: 1040px; max-height: 92vh; padding: 22px; border-width: 1px; display: flex; flex-direction: column; overflow: hidden; }
+.dup-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.dup-top h2 { margin: 0; font-size: 24px; font-weight: 900; color: #fff; }
+.dup-sub { font-size: 15px; color: var(--text-secondary); }
+.dup-note { background: rgba(245, 158, 11, 0.12); border: 1px solid #F59E0B; color: #FDE68A; border-radius: 10px; padding: 9px 14px; font-size: 15px; font-weight: 700; margin-bottom: 14px; }
+.dup-list { flex: 1; min-height: 0; overflow-y: auto; }
+.dup-group { border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px; margin-bottom: 14px; overflow: hidden; }
+.dup-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; background: var(--bg-surface-elevated); padding: 10px 14px; font-size: 16px; font-weight: 800; color: #fff; }
+.dup-date { font-size: 14px; color: var(--text-secondary); }
+.dup-tag { font-size: 13px; font-weight: 900; border-radius: 8px; padding: 2px 10px; background: #F59E0B; color: #0B1120; }
+.dup-tag.is-same { background: #DC2626; color: #fff; }
+.dup-auto { margin-right: auto; background: none; border: 0; font: inherit; font-size: 14px; font-weight: 700; color: #93C5FD; cursor: pointer; padding: 6px; }
+.dup-auto:hover { text-decoration: underline; }
+.dup-row { display: grid; grid-template-columns: 28px 150px 80px minmax(0, 1fr) 100px 125px 92px; gap: 12px; align-items: center; padding: 10px 14px; border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: 15px; }
+.dup-row.is-picked { background: rgba(220, 38, 38, 0.14); }
+.dup-check { width: 24px; height: 24px; accent-color: #DC2626; cursor: pointer; }
+.dup-no { font-weight: 900; color: #60A5FA; text-align: right; overflow-wrap: anywhere; }
+.dup-debt { display: inline-block; margin-inline-start: 8px; font-size: 12.5px; background: rgba(245, 158, 11, 0.2); color: #FCD34D; border-radius: 6px; padding: 1px 8px; }
+.dup-first { font-size: 13px; font-weight: 900; color: #34D399; }
+.dup-later { font-size: 13px; font-weight: 700; color: #FCA5A5; }
+.btn.dup-view { min-height: 36px; padding: 0 10px; font-size: 14px; }
+.dup-empty { text-align: center; padding: 50px; font-size: 20px; font-weight: 800; color: #34D399; }
+.dup-foot { display: flex; justify-content: space-between; align-items: center; gap: 14px; border-top: 1px solid rgba(255, 255, 255, 0.14); padding-top: 14px; font-size: 17px; color: #fff; }
+.dup-foot .btn:disabled { opacity: 0.45; cursor: not-allowed; }

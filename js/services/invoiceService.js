@@ -8,6 +8,7 @@ import { syncEngine } from '../sync/syncEngine.js';
 import { financeService } from './financeService.js';
 import { showCollectDebtModal } from '../components/financeModals.js';
 import { modal } from '../components/modal.js';
+import { showDuplicatesModal } from '../components/duplicatesModal.js';
 import { authService } from './authService.js';
 import { inventoryService } from './inventoryService.js';
 import { customerService, SATISFACTION } from './customerService.js';
@@ -1717,6 +1718,7 @@ export const invoiceService = {
             </div>
           </div>
           <div style="display: flex; gap: 8px;">
+            ${isManager ? `<button type="button" class="btn btn-secondary" id="btnLogDuplicates" style="padding: 6px 14px; min-height: 40px; font-size: 14px;">الفواتير المكررة</button>` : ''}
             ${isDesktop ? `<button type="button" class="btn btn-secondary" id="btnLogOpenFolder" style="padding: 6px 14px; min-height: 40px; font-size: 14px;">📁 فولدر الفواتير</button>` : ''}
             <button type="button" class="btn btn-secondary" id="btnCloseLogModal" style="padding: 6px 16px; min-height: 40px; font-size: 16px;">✕ إغلاق</button>
           </div>
@@ -1906,6 +1908,13 @@ export const invoiceService = {
       apply();
     }));
 
+    overlay.querySelector('#btnLogDuplicates')?.addEventListener('click', () => showDuplicatesModal(this, (ids) => {
+      for (const id of ids) {
+        const i = allInvoices.findIndex(x => x.id === id);
+        if (i >= 0) allInvoices.splice(i, 1);
+      }
+      apply();
+    }));
     overlay.querySelector('#btnLogOpenFolder')?.addEventListener('click', () => window.desktopAPI.openInvoicesFolder());
     overlay.querySelector('#btnCloseLogModal').addEventListener('click', () => overlay.remove());
     overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
