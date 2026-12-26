@@ -1306,9 +1306,14 @@ export const cashierView = {
     // معاينة للعميل قبل التأكيد (مش بتحفظ حاجة)
     overlay.querySelector('#btnPreviewInvoice').addEventListener('click', () => {
       updateModalCalculations();
-      invoiceService.previewInvoice(this.buildDraftInvoice(container), {
+      const draft = this.buildDraftInvoice(container);
+      invoiceService.previewInvoice(draft, {
         draft: true,
-        actions: [{ label: '✅ تمام، رجوع للتأكيد', className: 'btn-success', onClick: () => {} }]
+        actions: [
+          { label: '🖨️ طباعة المعاينة', className: 'btn-primary', onClick: () => invoiceService.printStandardInvoice(draft), closeFirst: false },
+          { label: '📱 إرسال واتساب', onClick: () => invoiceService.sendWhatsApp(draft), closeFirst: false },
+          { label: '✅ تمام، رجوع للتأكيد', className: 'btn-success', onClick: () => {} }
+        ]
       });
     });
 
@@ -2083,7 +2088,7 @@ export const cashierView = {
     const brand = container.querySelector('#cashierCarBrand')?.value.trim() || d.car.brand || '';
     const model = container.querySelector('#cashierCarModel')?.value.trim() || d.car.model || '';
     return {
-      id: 'معاينة',
+      id: 'معاينة', isDraft: true,
       customerName: d.customer.name || container.querySelector('#cashierNameInput')?.value.trim() || '',
       customerPhone: d.customer.phone || container.querySelector('#cashierPhoneInput')?.value.trim() || '',
       carInfo: `${brand} ${model}`.trim(),

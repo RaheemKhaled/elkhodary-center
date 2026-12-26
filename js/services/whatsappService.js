@@ -16,6 +16,12 @@ export const WA_FIELDS = ['اسم العميل', 'رقم الفاتورة', 'ا�
 // الفاتورة اللي الحاج سددها: العميل مش بيشوف فيها أي مبالغ (الأرقام بتفضل محفوظة للحسابات)
 export const HAJ_PAID_TEXT = 'تم السداد بالكامل من قِبَل الحاج';
 
+// رسالة المعاينة: العميل لازم يعرف إنها مش فاتورة نهائية وإن الشغل لسه مخلصش
+const DRAFT_WA_TEMPLATE = `أهلاً أ/ {اسم العميل} 👋
+مرفق معاينة مبدئية لحساب عربيتك {العربية} في {اسم المركز}.
+العربية جاري الانتهاء من الشغل فيها، ودي مش الفاتورة النهائية.
+الإجمالي المبدئي: {الإجمالي}`;
+
 export const DEFAULT_WA_TEMPLATE = `أهلاً أ/ {اسم العميل} 👋
 شكراً لزيارتك {اسم المركز}.
 مرفق فاتورة رقم {رقم الفاتورة} لعربيتك {العربية}.
@@ -51,7 +57,7 @@ export const whatsappService = {
   },
 
   async buildMessage(invoice) {
-    const [template, center] = await Promise.all([this.getTemplate(), db.get('settings', 'centerName')]);
+    const [template, center] = await Promise.all([invoice.isDraft ? DRAFT_WA_TEMPLATE : this.getTemplate(), db.get('settings', 'centerName')]);
     return this.fill(template, invoice, center?.value);
   },
 

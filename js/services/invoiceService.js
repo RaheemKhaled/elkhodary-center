@@ -757,7 +757,7 @@ export const invoiceService = {
     const html = this.buildInvoiceHtml(invoice, 'standard', meta);
     const res = await window.desktopAPI.saveInvoicePdf({
       html,
-      invoiceId: invNo(invoice),
+      invoiceId: invoice.isDraft ? `معاينة - ${invoice.customerName} - ${invoice.customerPhone}` : invNo(invoice),
       date: invoice.date || invoice.createdAt,
       open
     });
@@ -799,11 +799,8 @@ export const invoiceService = {
   async previewInvoice(invoice, { draft = false, actions = [] } = {}) {
     const meta = await this.getCenterMeta(invoice);
     let html = this.buildInvoiceHtml(invoice, 'standard', meta);
-    // في المعاينة بنشيل شريط أزرار الفاتورة، وفي المسودة بنكتب "معاينة" واضحة
-    const extraCss = `<style>.toolbar{display:none !important}${draft ? `
-      .sheet{position:relative}
-      .sheet::before{content:'معاينة — لسه متأكدتش';position:absolute;top:42%;left:50%;transform:translate(-50%,-50%) rotate(-24deg);
-        font-size:64px;font-weight:900;color:rgba(185,28,28,0.12);white-space:nowrap;pointer-events:none;z-index:5}` : ''}</style>`;
+    // في المعاينة بنشيل شريط أزرار الفاتورة (علامة "معاينة" جزء من الفاتورة نفسها عشان تظهر في الطباعة والـ PDF)
+    const extraCss = `<style>.toolbar{display:none !important}</style>`;
     html = html.replace('</head>', extraCss + '</head>');
 
     const overlay = document.createElement('div');
@@ -826,8 +823,10 @@ export const invoiceService = {
     overlay.querySelector('#pvClose').addEventListener('click', close);
     overlay.querySelectorAll('.pv-action').forEach(b => b.addEventListener('click', async () => {
       const a = actions[Number(b.dataset.i)];
+      if (b.disabled) return;
       if (a.closeFirst !== false) close();
-      await a.onClick();
+      b.disabled = true;
+      try { await a.onClick(); } finally { b.disabled = false; }
     }));
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
     return overlay;
@@ -871,8 +870,11 @@ export const invoiceService = {
     const hasPlate = (invoice.plateLetters || invoice.plateNumbers);
     const workers = Array.isArray(invoice.workers) ? invoice.workers.join('، ') : (invoice.workers || '');
     const haj = Boolean(invoice.paidByHaj); // الحاج سدد: الفاتورة من غير أي أسعار
-    const statusText = remaining > 0 ? (paid > 0 ? 'مدفوع جزئياً' : 'آجل') : 'مدفوعة بالكامل';
-    const statusClass = remaining > 0 ? 'st-due' : 'st-paid';
+    const draft = Boolean(invoice.isDraft); // معاينة قبل التأكيد: مش فاتورة نهائية
+    // في المعاينة مبنكتبش إن الفلوس اتدفعت، إلا لو فيه عربون مكتوب
+    const showPay = !draft || (paid > 0 && remaining > 0);
+    const statusText = draft ? 'حساب مبدئي — لسه متأكدش' : remaining > 0 ? (paid > 0 ? 'مدفوع جزئياً' : 'آجل') : 'مدفوعة بالكامل';
+    const statusClass = draft ? 'st-draft' : remaining > 0 ? 'st-due' : 'st-paid';
     const centerName = meta.centerName || 'مركز خالد الخضري لصيانة السيارات';
     const centerServices = meta.centerServices || 'ضبط زوايا - ترصيص - عفشة';
 
@@ -894,8 +896,8 @@ export const invoiceService = {
           <div class="name">${esc(centerName)} <span>(${esc(centerServices)})</span></div>
         </div>
         <div class="inv">
-          <div class="t">فاتورة صيانة</div>
-          <div class="n" dir="ltr">${esc(invNo(invoice))}</div>
+          <div class="t">${draft ? 'معاينة فاتورة' : 'فاتورة صيانة'}</div>
+          ${draft ? '<div class="n">غير نهائية</div>' : `<div class="n" dir="ltr">${esc(invNo(invoice))}</div>`}
           <div class="d">${dateText} — ${timeText}</div>
         </div>
       </div>
@@ -906,6 +908,7 @@ export const invoiceService = {
       <div class="band2"></div>`;
 
     const body = `
+      ${draft ? `<div class="draft-note"><b>معاينة فقط — مش فاتورة نهائية</b><span>العربية جاري الانتهاء من الشغل فيها، و${haj ? 'البنود' : 'البنود والأسعار'} ممكن تتغير لحد التسليم.</span></div>` : ''}
       <div class="strip">
         <div class="cell"><div class="l">العميل</div><div class="v">${esc(invoice.customerName)}</div></div>
         <div class="cell"><div class="l">التليفون</div><div class="v" dir="ltr" style="text-align:right">${esc(invoice.customerPhone)}</div></div>
@@ -930,8 +933,8 @@ export const invoiceService = {
       </table>
 
       ${haj ? `<div class="haj-paid">${HAJ_PAID_TEXT}</div>` : `
-      <div class="bottom">
-        <div class="box">
+      <div class="bottom"${showPay ? '' : ' style="grid-template-columns: 1fr;"'}>
+        ${showPay ? `<div class="box">
           <h4>طرق الدفع</h4>
           <div class="row"><span>نقدي (كاش)</span><b>${money(cash)}</b></div>
           <div class="row"><span>فودافون كاش</span><b>${money(voda)}</b></div>
@@ -939,26 +942,26 @@ export const invoiceService = {
           <div class="row total"><span>إجمالي المدفوع</span><b>${money(paid)}</b></div>
           ${remaining > 0 ? `<div class="row"><span>المتبقي (آجل)</span><b class="due">${money(remaining)}</b></div>` : ''}
           ${payments.length > 1 ? `<div class="pay-hist">${payments.map(p => `<div>${new Date(p.date).toLocaleDateString('ar-EG')}: ${money((Number(p.cash) || 0) + (Number(p.vodafone) || 0) + (Number(p.insta) || 0))}${p.note ? ` (${esc(p.note)})` : ''}</div>`).join('')}</div>` : ''}
-        </div>
+        </div>` : ''}
         <div class="box">
           <div class="row"><span>إجمالي الخدمات والقطع</span><b>${money(subTotal)}</b></div>
           ${discount > 0 ? `<div class="row"><span>الخصم</span><b>- ${money(discount)}</b></div>` : ''}
-          <div class="net"><span>الصافي المطلوب</span><b>${money(net)}</b></div>
+          <div class="net"><span>${draft ? 'الإجمالي المبدئي' : 'الصافي المطلوب'}</span><b>${money(net)}</b></div>
           <div class="status ${statusClass}">${statusText}</div>
         </div>
       </div>`}
 
-      <div class="warranty">
+      ${draft ? '' : `<div class="warranty">
         <b>شروط الضمان:</b> الضمان ساري على أعمال ضبط الزوايا والترصيص لمدة 3 أيام من تاريخ الفاتورة.
         قطع الغيار تخضع لضمان الشركة المصنعة أو الوكيل. يرجى الاحتفاظ بالفاتورة عند أي مراجعة.
-      </div>`;
+      </div>`}`;
 
     const html = `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>فاتورة ${esc(invNo(invoice))} - ${esc(invoice.customerName)}</title>
+<title>${draft ? 'معاينة فاتورة' : `فاتورة ${esc(invNo(invoice))}`} - ${esc(invoice.customerName)}</title>
 <style>
   ${fontService.css()}
   :root { --navy: #0F2A4A; --blue: #1D4ED8; --sky: #EEF4FF; --line: #D8E1EE; --muted: #5B6B80; --green: #047857; --red: #B91C1C; }
@@ -1021,6 +1024,10 @@ export const invoiceService = {
   .net { display: flex; justify-content: space-between; align-items: center; background: linear-gradient(135deg, var(--navy), var(--blue)); color: #fff; border-radius: 12px; padding: 3mm 4.5mm; margin-top: 2mm; }
   .net span { font-size: 14px; font-weight: 700; } .net b { font-size: 24px; font-weight: 900; }
   .status { margin-top: 2.5mm; text-align: center; font-weight: 900; font-size: 13px; border-radius: 10px; padding: 1.5mm; }
+  .draft-note { margin-bottom: 4mm; text-align: center; background: #FFFBEB; border: 2px dashed #B45309; border-radius: 14px; padding: 3mm 4mm; color: #92400E; }
+  .draft-note b { display: block; font-size: 19px; font-weight: 900; } .draft-note span { font-size: 14px; font-weight: 700; }
+  .st-draft { background: #FEF3C7; color: #92400E; }
+  ${draft ? `.sheet::before { content: 'معاينة'; position: absolute; top: 135mm; left: 50%; transform: translate(-50%, -50%) rotate(-24deg); font-size: 130px; font-weight: 900; color: rgba(185,28,28,0.10); white-space: nowrap; pointer-events: none; z-index: 5; }` : ''}
   .haj-paid { margin-top: 5mm; text-align: center; font-size: 22px; font-weight: 900; color: var(--green); background: #ECFDF5; border: 2px solid var(--green); border-radius: 14px; padding: 5mm; page-break-inside: avoid; }
   .st-paid { background: #D1FAE5; color: var(--green); } .st-due { background: #FEE2E2; color: var(--red); }
 
