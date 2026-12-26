@@ -155,6 +155,10 @@ export const homeView = {
               <div style="font-size: 18px; color: var(--text-muted); font-weight: 700;">⏳ إجمالي الآجل على العملاء</div>
               <div style="font-size: 32px; font-weight: 900; color: #F87171; margin-top: 6px;">${todayRevenue.outstandingCredit} <small style="font-size: 16px;">ج.م</small></div>
             </div>
+            <div style="background: var(--bg-input); padding: 14px 18px; border-radius: var(--radius-md); border: 2px solid #14B8A6; grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
+              <div style="font-size: 18px; color: var(--text-muted); font-weight: 700;">🤝 على حساب الحاج النهارده (${todayRevenue.hajCount} فاتورة — برّه المحصّل)</div>
+              <div style="font-size: 32px; font-weight: 900; color: #2DD4BF;">${todayRevenue.hajTotal} <small style="font-size: 16px;">ج.م</small></div>
+            </div>
           </div>
           <div style="display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap;">
             <button type="button" class="btn btn-danger" id="homeAddExpense" style="font-size: 17px; font-weight: 800;">💸 تسجيل مصروف</button>

@@ -133,6 +133,13 @@ export const reportsView = {
             <div style="font-size: 30px; font-weight: 800; color: #F87171; margin-top: 6px;">${revenue.outstandingCredit} <small style="font-size: 16px;">ج.م</small></div>
             <div style="font-size: 13px; color: var(--text-secondary); margin-top: 4px;">${sum.debtors.length} عميل</div>
           </div>
+          <div class="card" style="margin: 0; padding: 16px 20px; border-color: #14B8A6; grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
+            <div>
+              <div style="font-size: 16px; color: var(--text-muted); font-weight: 700;">🤝 على حساب الحاج</div>
+              <div style="font-size: 13px; color: var(--text-secondary); margin-top: 4px;">${revenue.hajCount} فاتورة — مش داخل في المحصّل ولا الكاش ولا الصافي</div>
+            </div>
+            <div style="font-size: 30px; font-weight: 800; color: #2DD4BF;">${revenue.hajTotal} <small style="font-size: 16px;">ج.م</small></div>
+          </div>
         </div>
 
         <div class="grid-2" style="margin-bottom: 24px;">

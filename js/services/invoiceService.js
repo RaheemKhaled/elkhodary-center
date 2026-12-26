@@ -12,7 +12,7 @@ import { showDuplicatesModal } from '../components/duplicatesModal.js';
 import { authService } from './authService.js';
 import { inventoryService } from './inventoryService.js';
 import { customerService, SATISFACTION } from './customerService.js';
-import { whatsappService } from './whatsappService.js';
+import { whatsappService, HAJ_PAID_TEXT } from './whatsappService.js';
 import { fontService } from './fontService.js';
 
 // الكمية/سعر الوحدة/الإجمالي لكل بند في الفاتورة
@@ -621,7 +621,7 @@ export const invoiceService = {
     overlay.innerHTML = `
       <div class="modal-content delivery-box">
         <div class="delivery-title">الفاتورة <span dir="ltr">${escHtml(invNo(inv))}</span>${justSaved ? ' اتحفظت' : ''}</div>
-        <div class="delivery-sub">${escHtml(inv.customerName)} · ${Number(inv.netTotal) || 0} ج.م · عاوز تعمل بيها إيه؟</div>
+        <div class="delivery-sub">${escHtml(inv.customerName)} · ${inv.paidByHaj ? HAJ_PAID_TEXT : `${Number(inv.netTotal) || 0} ج.م`} · عاوز تعمل بيها إيه؟</div>
         <div class="delivery-grid">
           <button type="button" class="btn btn-primary delivery-big" id="dlvPdf"><span>📄 فتح PDF</span><small>تتفرج عليها أو تطبعها</small></button>
           <button type="button" class="btn delivery-big delivery-wa" id="dlvWa" ${phoneOk ? '' : 'disabled'}><span>💬 إرسال واتساب</span><small>${phoneOk ? `الفاتورة PDF لرقم <span dir="ltr">${escHtml(inv.customerPhone)}</span>` : 'رقم العميل مش صحيح'}</small></button>
@@ -870,6 +870,7 @@ export const invoiceService = {
     const payments = Array.isArray(invoice.payments) ? invoice.payments : [];
     const hasPlate = (invoice.plateLetters || invoice.plateNumbers);
     const workers = Array.isArray(invoice.workers) ? invoice.workers.join('، ') : (invoice.workers || '');
+    const haj = Boolean(invoice.paidByHaj); // الحاج سدد: الفاتورة من غير أي أسعار
     const statusText = remaining > 0 ? (paid > 0 ? 'مدفوع جزئياً' : 'آجل') : 'مدفوعة بالكامل';
     const statusClass = remaining > 0 ? 'st-due' : 'st-paid';
     const centerName = meta.centerName || 'مركز خالد الخضري لصيانة السيارات';
@@ -922,12 +923,13 @@ export const invoiceService = {
       </div>` : ''}
 
       <table class="items">
-        <thead><tr><th class="c" style="width:7%">م</th><th>البيان</th><th class="c" style="width:13%">النوع</th><th class="c" style="width:10%">الكمية</th><th class="num" style="width:15%">سعر الوحدة</th><th class="num" style="width:15%">الإجمالي</th></tr></thead>
+        <thead><tr><th class="c" style="width:7%">م</th><th>البيان</th><th class="c" style="width:13%">النوع</th><th class="c" style="width:10%">الكمية</th>${haj ? '' : '<th class="num" style="width:15%">سعر الوحدة</th><th class="num" style="width:15%">الإجمالي</th>'}</tr></thead>
         <tbody>
-          ${rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td>${r.name}</td><td class="c">${r.type}</td><td class="c">${r.qty}</td><td class="num">${r.unit}</td><td class="num">${r.total}</td></tr>`).join('')}
+          ${rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td>${r.name}</td><td class="c">${r.type}</td><td class="c">${r.qty}</td>${haj ? '' : `<td class="num">${r.unit}</td><td class="num">${r.total}</td>`}</tr>`).join('')}
         </tbody>
       </table>
 
+      ${haj ? `<div class="haj-paid">${HAJ_PAID_TEXT}</div>` : `
       <div class="bottom">
         <div class="box">
           <h4>طرق الدفع</h4>
@@ -944,7 +946,7 @@ export const invoiceService = {
           <div class="net"><span>الصافي المطلوب</span><b>${money(net)}</b></div>
           <div class="status ${statusClass}">${statusText}</div>
         </div>
-      </div>
+      </div>`}
 
       <div class="warranty">
         <b>شروط الضمان:</b> الضمان ساري على أعمال ضبط الزوايا والترصيص لمدة 3 أيام من تاريخ الفاتورة.
@@ -1019,6 +1021,7 @@ export const invoiceService = {
   .net { display: flex; justify-content: space-between; align-items: center; background: linear-gradient(135deg, var(--navy), var(--blue)); color: #fff; border-radius: 12px; padding: 3mm 4.5mm; margin-top: 2mm; }
   .net span { font-size: 14px; font-weight: 700; } .net b { font-size: 24px; font-weight: 900; }
   .status { margin-top: 2.5mm; text-align: center; font-weight: 900; font-size: 13px; border-radius: 10px; padding: 1.5mm; }
+  .haj-paid { margin-top: 5mm; text-align: center; font-size: 22px; font-weight: 900; color: var(--green); background: #ECFDF5; border: 2px solid var(--green); border-radius: 14px; padding: 5mm; page-break-inside: avoid; }
   .st-paid { background: #D1FAE5; color: var(--green); } .st-due { background: #FEE2E2; color: var(--red); }
 
   .warranty { margin-top: 5mm; font-size: 11.5px; color: var(--muted); line-height: 1.8; border-right: 3px solid var(--blue); padding-right: 3mm; page-break-inside: avoid; }
@@ -1451,6 +1454,7 @@ export const invoiceService = {
 
   // محتوى البون الحراري 80mm
   renderThermalContent(invoice, meta, dateFormatted) {
+    const haj = Boolean(invoice.paidByHaj);
     return `
       <div style="text-align: center; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px;">
         <div style="font-size: 16px; font-weight: 900;">${meta.centerName}</div>
@@ -1469,25 +1473,26 @@ export const invoiceService = {
         <thead>
           <tr>
             <th>البيان</th>
-            <th style="width: 25%; text-align: center;">السعر</th>
+            ${haj ? '' : '<th style="width: 25%; text-align: center;">السعر</th>'}
           </tr>
         </thead>
         <tbody>
           ${(invoice.services || []).map(s => `
             <tr>
               <td>• ${s.name}${Number(s.quantity) > 0 ? ` ×${s.quantity}` : ''}</td>
-              <td style="text-align: center;">${s.price} ج.م</td>
+              ${haj ? '' : `<td style="text-align: center;">${s.price} ج.م</td>`}
             </tr>
           `).join('')}
           ${(invoice.parts || []).map(p => `
             <tr>
               <td>• ${p.name} (×${partQty(p)})</td>
-              <td style="text-align: center;">${partTotal(p)} ج.م</td>
+              ${haj ? '' : `<td style="text-align: center;">${partTotal(p)} ج.م</td>`}
             </tr>
           `).join('')}
         </tbody>
       </table>
 
+      ${haj ? `<div style="text-align: center; font-size: 14px; font-weight: 900; border: 1.5px solid #000; padding: 5px; margin-top: 6px;">${HAJ_PAID_TEXT}</div>` : `
       <div style="font-size: 12px; line-height: 1.5; border-top: 1px dashed #000; padding-top: 6px;">
         <div style="display: flex; justify-content: space-between;"><span>المجموع:</span><span>${invoice.subTotal} ج.م</span></div>
         ${invoice.discountAmount > 0 ? `<div style="display: flex; justify-content: space-between;"><span>الخصم:</span><span>-${invoice.discountAmount} ج.م</span></div>` : ''}
@@ -1496,7 +1501,7 @@ export const invoiceService = {
         </div>
         <div style="display: flex; justify-content: space-between;"><span>المدفوع:</span><span>${invoice.totalPaid} ج.م</span></div>
         ${invoice.remainingBalance > 0 ? `<div style="display: flex; justify-content: space-between; font-weight: 900;"><span>المتبقي:</span><span>${invoice.remainingBalance} ج.م</span></div>` : ''}
-      </div>
+      </div>`}
 
       <div style="text-align: center; margin-top: 8px; font-size: 10.5px; border-top: 1px dashed #000; padding-top: 4px;">
         <div>الضمان ساري على الزوايا والترصيص 3 أيام</div>
@@ -1617,6 +1622,7 @@ export const invoiceService = {
             ${card('عدد الفواتير', inv.length, '#60A5FA')}
             ${card('إجمالي الفواتير', money(total), '#34D399')}
             ${card('المدفوع', money(paid), '#A7F3D0')}
+            ${inv.some(i => i.paidByHaj) ? card('على حساب الحاج', money(inv.reduce((s, i) => s + (Number(i.hajAmount) || 0), 0)), '#2DD4BF') : ''}
             ${card('المتبقي عليه', money(remaining), remaining > 0 ? '#F87171' : '#34D399')}
             ${card('آخر زيارة', lastVisit, '#FBBF24')}
           </div>
@@ -1640,7 +1646,7 @@ export const invoiceService = {
             </div>
             <div style="text-align: left;">
               <div style="font-size: 18px; font-weight: 900; color: #34D399;">${money(i.netTotal)}</div>
-              <div style="font-size: 13px; color: var(--text-muted);">${Number(i.remainingBalance) > 0 ? `<span style="color:#F87171;font-weight:800;">متبقي ${money(i.remainingBalance)}</span>` : 'خالص ✅'}</div>
+              <div style="font-size: 13px; color: var(--text-muted);">${Number(i.remainingBalance) > 0 ? `<span style="color:#F87171;font-weight:800;">متبقي ${money(i.remainingBalance)}</span>` : (i.paidByHaj ? 'سدده الحاج ✅' : 'خالص ✅')}</div>
             </div>
             <div style="display: flex; gap: 8px;">
               <button type="button" class="btn btn-primary btn-hist-pdf" data-inv-id="${i.id}" style="padding: 6px 14px; font-size: 13.5px; min-height: 38px; font-weight: 800;">📄 فتح PDF</button>
@@ -1789,7 +1795,7 @@ export const invoiceService = {
           </div>
           <div style="text-align: left; min-width: 110px;">
             <div style="font-size: 17px; font-weight: 900; color: #34D399;">${money(inv.netTotal)}</div>
-            <div style="font-size: 12.5px; color: var(--text-muted);">${Number(inv.remainingBalance) > 0 ? `<span style="color: #F87171; font-weight: 800;">متبقي ${money(inv.remainingBalance)}</span>` : 'خالص ✅'}</div>
+            <div style="font-size: 12.5px; color: var(--text-muted);">${Number(inv.remainingBalance) > 0 ? `<span style="color: #F87171; font-weight: 800;">متبقي ${money(inv.remainingBalance)}</span>` : (inv.paidByHaj ? 'سدده الحاج ✅' : 'خالص ✅')}</div>
           </div>
           <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
             <button type="button" class="btn btn-primary" data-act="pdf" data-inv-id="${inv.id}" style="padding: 6px 14px; font-size: 13.5px; min-height: 38px; font-weight: 800; background: linear-gradient(135deg, #2563EB, #1D4ED8);">📄 فتح PDF</button>
@@ -1836,7 +1842,8 @@ export const invoiceService = {
         </div>`;
       if (isManager) {
         summaryEl.innerHTML = card('عدد الفواتير', filtered.length, '#60A5FA') + card('الإجمالي', money(sum('netTotal')), '#34D399')
-          + card('المحصّل', money(sum('totalPaid')), '#A7F3D0') + card('المتبقي', money(sum('remainingBalance')), '#F87171');
+          + card('المحصّل', money(sum('totalPaid')), '#A7F3D0') + card('المتبقي', money(sum('remainingBalance')), '#F87171')
+          + (sum('hajAmount') > 0 ? card('على حساب الحاج', money(sum('hajAmount')), '#2DD4BF') : '');
       } else {
         // الكاشير مش بيشوف أي إجماليات أو إحصائيات (الأرقام مش موجودة أصلاً في الشاشة)
         const locked = (label) => `

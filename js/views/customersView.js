@@ -225,7 +225,7 @@ export const customersView = {
               </div>
               <div style="display: flex; justify-content: space-between; font-size: 18px; font-weight: 700;">
                 <span>المبلغ: ${inv.netTotal} ج.م</span>
-                <span>المدفوع: ${inv.totalPaid} ج.م</span>
+                <span>${inv.paidByHaj ? 'على حساب الحاج' : `المدفوع: ${inv.totalPaid} ج.م`}</span>
                 ${inv.remainingBalance > 0 ? `<span style="color: #F87171;">متبقي: ${inv.remainingBalance} ج.م</span>` : '<span style="color: #34D399;">مدفوع بالكامل ✅</span>'}
               </div>
               <div style="margin-top: 10px; display: flex; justify-content: flex-end;">

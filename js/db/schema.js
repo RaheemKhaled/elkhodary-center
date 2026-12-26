@@ -80,6 +80,8 @@ export const SCHEMA_DOCS = {
       { name: 'totalPaid', label: 'إجمالي المدفوع', type: 'number' },
       { name: 'remainingBalance', label: 'المتبقي', type: 'number' },
       { name: 'paymentStatus', label: 'حالة الدفع', type: 'string' }, // 'paid' | 'partial' | 'unpaid'
+      { name: 'paidByHaj', label: 'السداد من قِبَل الحاج (المبالغ مخفية في الفاتورة)', type: 'boolean' },
+      { name: 'hajAmount', label: 'المبلغ على حساب الحاج (مش داخل في المحصّل ولا الآجل)', type: 'number', default: 0 },
       
       // قائمة الخدمات والقطع
       { name: 'services', label: 'الخدمات المنفذة', type: 'json' },

@@ -49,6 +49,7 @@ export const reportPdfService = {
     <div class="card"><div class="l">قيمة فواتير الفترة</div><div class="v">${m(sum.salesTotal)}</div></div>
     <div class="card"><div class="l">آجل جديد من فواتير الفترة</div><div class="v red">${m(sum.newCredit)}</div></div>
     <div class="card"><div class="l">تحصيل آجل قديم</div><div class="v green">${m(sum.collectedOldDebt)}</div></div>
+    <div class="card" style="grid-column: 1 / -1;"><div class="l">على حساب الحاج (${sum.hajCount} فاتورة) — مش داخل في المحصّل ولا الصافي</div><div class="v blue">${m(sum.hajTotal)}</div></div>
   </div>
 
   <h2>💵 الفلوس حسب طريقة الدفع</h2>
@@ -83,7 +84,7 @@ export const reportPdfService = {
 
   <h2>📋 الفواتير (${sum.invoicesCount})</h2>
   ${sum.invoices.length ? `<table><thead><tr><th>التاريخ</th><th>رقم الفاتورة</th><th>العميل</th><th>العربية</th><th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th></tr></thead><tbody>
-    ${sum.invoices.map(i => row([d(i.date || i.createdAt), i.id, esc(i.customerName), esc(i.carInfo || ''), m(i.netTotal), m(i.totalPaid), Number(i.remainingBalance) > 0 ? `<span class="red">${m(i.remainingBalance)}</span>` : '-'])).join('')}
+    ${sum.invoices.map(i => row([d(i.date || i.createdAt), i.id, esc(i.customerName), esc(i.carInfo || ''), m(i.netTotal), i.paidByHaj ? 'على حساب الحاج' : m(i.totalPaid), Number(i.remainingBalance) > 0 ? `<span class="red">${m(i.remainingBalance)}</span>` : '-'])).join('')}
     ${row(['الإجمالي', '', '', '', m(sum.salesTotal), m(sum.invoices.reduce((s, i) => s + (Number(i.totalPaid) || 0), 0)), m(sum.newCredit)], true)}
   </tbody></table>` : '<div class="note">مفيش فواتير في الفترة دي.</div>'}
 </body></html>`;

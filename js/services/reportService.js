@@ -39,6 +39,8 @@ export const reportService = {
       totalPaid: sum.collectedTotal,
       totalDiscount: sum.discounts,
       newCredit: sum.newCredit,
+      hajTotal: sum.hajTotal,
+      hajCount: sum.hajCount,
       remainingTotal: sum.outstandingCredit,
       outstandingCredit: sum.outstandingCredit,
       collectedOldDebt: sum.collectedOldDebt,

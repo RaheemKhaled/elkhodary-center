@@ -13,6 +13,9 @@ const DEFAULT_CENTER = 'مركز خالد الخضري لصيانة السيار
 
 export const WA_FIELDS = ['اسم العميل', 'رقم الفاتورة', 'العربية', 'النمرة', 'التاريخ', 'الإجمالي', 'المدفوع', 'المتبقي', 'اسم المركز'];
 
+// الفاتورة اللي الحاج سددها: العميل مش بيشوف فيها أي مبالغ (الأرقام بتفضل محفوظة للحسابات)
+export const HAJ_PAID_TEXT = 'تم السداد بالكامل من قِبَل الحاج';
+
 export const DEFAULT_WA_TEMPLATE = `أهلاً أ/ {اسم العميل} 👋
 شكراً لزيارتك {اسم المركز}.
 مرفق فاتورة رقم {رقم الفاتورة} لعربيتك {العربية}.
@@ -32,15 +35,16 @@ export const whatsappService = {
 
   fill(template, invoice, centerName) {
     const money = (n) => `${Number(n) || 0} ج.م`;
+    const haj = Boolean(invoice.paidByHaj);
     const values = {
       'اسم العميل': invoice.customerName || '',
       'رقم الفاتورة': invoice.invoiceNo || invoice.id || '',
       'العربية': invoice.carInfo || '',
       'النمرة': invoice.plateFull || [invoice.plateLetters, invoice.plateNumbers].filter(Boolean).join(' '),
       'التاريخ': new Date(invoice.date || invoice.createdAt || Date.now()).toLocaleDateString('ar-EG'),
-      'الإجمالي': money(invoice.netTotal),
-      'المدفوع': money(invoice.totalPaid),
-      'المتبقي': money(invoice.remainingBalance),
+      'الإجمالي': haj ? HAJ_PAID_TEXT : money(invoice.netTotal),
+      'المدفوع': haj ? HAJ_PAID_TEXT : money(invoice.totalPaid),
+      'المتبقي': haj ? 'لا يوجد' : money(invoice.remainingBalance),
       'اسم المركز': centerName || DEFAULT_CENTER
     };
     return String(template).replace(/\{([^{}]+)\}/g, (all, key) => (key.trim() in values ? values[key.trim()] : all));

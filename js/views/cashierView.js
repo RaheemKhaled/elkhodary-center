@@ -16,6 +16,7 @@ import { syncEngine } from '../sync/syncEngine.js';
 import { authService } from '../services/authService.js';
 import { EgyptianPlatePicker } from '../components/platePicker.js?v=21';
 import { toast } from '../components/toast.js';
+import { HAJ_PAID_TEXT } from '../services/whatsappService.js';
 
 
 // لون لكل تذكرة مفتوحة، ومدة السكون قبل سؤال "أكمل مع مين؟"
@@ -67,7 +68,8 @@ export const cashierView = {
       discountValue: 0,
       cashAmount: 0,
       vodafoneCashAmount: 0,
-      instaPayAmount: 0
+      instaPayAmount: 0,
+      paidByHaj: false
     };
 
     container.innerHTML = `
@@ -1141,12 +1143,17 @@ export const cashierView = {
           <button type="button" class="btn btn-secondary btn-icon-only" id="btnCloseCheckoutModal" style="width:32px;height:32px;font-size:14px;border-radius:6px;">✕</button>
         </div>
 
+        <button type="button" class="btn btn-secondary" id="btnModalPaidByHaj" aria-pressed="false"
+          style="width:100%;margin-bottom:14px;font-size:16px;font-weight:800;min-height:46px;"></button>
+
         <div style="background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:8px;padding:14px;margin-bottom:14px;">
           <div style="display:flex;justify-content:space-between;font-size:14px;color:var(--text-secondary);margin-bottom:6px;">
             <span>العميل: <strong style="color:var(--text-primary);">${name}</strong> (${phone})</span>
             <span>📅 <strong style="color:${this.currentData.invoiceDate !== this.todayLocal() ? '#FCD34D' : 'var(--text-primary)'};">${this.currentData.invoiceDate}</strong></span>
             <span>السيارة: <strong style="color:var(--text-primary);">${this.currentData.car.brand || 'سيارة'}</strong></span>
           </div>
+          <div id="modalHajNote" style="display:none;text-align:center;padding:14px 0 6px;border-top:1px solid var(--border-subtle);font-size:20px;font-weight:900;color:#34D399;">${HAJ_PAID_TEXT}</div>
+          <div class="haj-hide">
           <div style="display:flex;justify-content:space-between;font-size:14px;color:var(--text-secondary);margin-bottom:6px;">
             <span>إجمالي الخدمات والقطع:</span>
             <strong id="modalSubTotalDisplay" style="color:var(--text-primary);font-family:monospace;">${subTotal} ج.م</strong>
@@ -1163,10 +1170,11 @@ export const cashierView = {
             <span style="font-size:16px;font-weight:700;color:var(--text-primary);">المطلوب نهائياً:</span>
             <span id="modalNetTotalDisplay" style="font-size:32px;font-weight:800;color:#60A5FA;font-family:monospace;">${initialNet} ج.م</span>
           </div>
+          </div>
         </div>
 
         <!-- طرق الدفع -->
-        <div style="margin-bottom:14px;">
+        <div class="haj-hide" style="margin-bottom:14px;">
           <button type="button" class="btn btn-secondary" id="btnModalPayFullCash"
             style="width:100%;margin-bottom:10px;background:rgba(16,185,129,0.08);border-color:rgba(16,185,129,0.3);color:#34D399;font-size:14px;font-weight:600;min-height:38px;padding:6px;">
             ⚡ سداد المبلغ كاملاً نقداً
@@ -1234,7 +1242,7 @@ export const cashierView = {
       this.currentData.instaPayAmount = insta;
 
       const paid = cash + voda + insta;
-      const remaining = net - paid;
+      const remaining = this.currentData.paidByHaj ? 0 : net - paid; // الحاج سدد: مفيش متبقي على العميل
 
       if (remaining > 0 && paid > 0) {
         alertBox.style.display = 'block';
@@ -1264,6 +1272,26 @@ export const cashierView = {
       updateModalCalculations();
       toast.success('تم تعيين السداد نقداً بالكامل');
     });
+
+    // "سدده الحاج": بيخفي كل المبالغ من النافذة ومن الفاتورة، والأرقام بتفضل محفوظة للحسابات
+    const hajBtn = overlay.querySelector('#btnModalPaidByHaj');
+    const paintHaj = () => {
+      const on = Boolean(this.currentData.paidByHaj);
+      hajBtn.setAttribute('aria-pressed', String(on));
+      hajBtn.textContent = `${on ? '✅' : '⬜'} ${HAJ_PAID_TEXT}`;
+      hajBtn.style.background = on ? '#059669' : '';
+      hajBtn.style.borderColor = on ? '#10B981' : '';
+      hajBtn.style.color = on ? '#fff' : '';
+      overlay.querySelectorAll('.haj-hide').forEach(el => { el.style.display = on ? 'none' : ''; });
+      overlay.querySelector('#modalHajNote').style.display = on ? 'block' : 'none';
+    };
+    hajBtn.addEventListener('click', () => {
+      this.currentData.paidByHaj = !this.currentData.paidByHaj;
+      paintHaj();
+      updateModalCalculations();
+      this.saveActiveTicket();
+    });
+    paintHaj();
 
     const closeModal = () => {
       overlay.remove();
@@ -1466,7 +1494,7 @@ export const cashierView = {
   recalculateRemainingAlert(container) {
     const net = this.calculatedNetTotal || 0;
     const paid = (this.currentData.cashAmount || 0) + (this.currentData.vodafoneCashAmount || 0) + (this.currentData.instaPayAmount || 0);
-    const remaining = net - paid;
+    const remaining = this.currentData.paidByHaj ? 0 : net - paid;
     const alertBox = container.querySelector('#cashierRemainingAlert');
     if (!alertBox) return;
     if (remaining > 0 && paid > 0) {
@@ -1544,14 +1572,17 @@ export const cashierView = {
                      this.currentData.parts.reduce((s, p) => s + p.totalPrice, 0);
     const discountAmount = Number(this.currentData.discountValue) || 0;
     const netTotal = Math.max(0, subTotal - discountAmount);
-    const cash = Number(this.currentData.cashAmount) || 0;
-    const vodafone = Number(this.currentData.vodafoneCashAmount) || 0;
-    const insta = Number(this.currentData.instaPayAmount) || 0;
+    // على حساب الحاج: القيمة في خانة لوحدها، ومفيش فلوس دخلت الدرج ولا آجل على العميل
+    const haj = Boolean(this.currentData.paidByHaj);
+    const hajAmount = haj ? netTotal : 0;
+    const cash = haj ? 0 : Number(this.currentData.cashAmount) || 0;
+    const vodafone = haj ? 0 : Number(this.currentData.vodafoneCashAmount) || 0;
+    const insta = haj ? 0 : Number(this.currentData.instaPayAmount) || 0;
     const totalPaid = cash + vodafone + insta;
-    const remainingBalance = Math.max(0, netTotal - totalPaid);
+    const remainingBalance = Math.max(0, netTotal - totalPaid - hajAmount);
 
     let paymentStatus = 'paid';
-    if (totalPaid === 0 && netTotal > 0) paymentStatus = 'unpaid';
+    if (!haj && totalPaid === 0 && netTotal > 0) paymentStatus = 'unpaid';
     else if (remainingBalance > 0) paymentStatus = 'partial';
 
     const invoiceId = await db.getNextId('INV', 'maintenance');
@@ -1574,6 +1605,7 @@ export const cashierView = {
       subTotal, discountAmount, netTotal,
       cashAmount: cash, vodafoneCashAmount: vodafone, instaPayAmount: insta,
       totalPaid, remainingBalance, paymentStatus,
+      paidByHaj: haj, hajAmount,
       payments: financeService.initialPayments(this.invoiceDateIso(), cash, vodafone, insta),
       date: this.invoiceDateIso(), createdAt: new Date().toISOString(),
       isBackdated: this.currentData.invoiceDate !== this.todayLocal()
@@ -1619,7 +1651,7 @@ export const cashierView = {
     const lastSavedBar = container.querySelector('#cashierLastSavedBar');
     const lastSavedText = container.querySelector('#cashierLastSavedText');
     if (!inv || !lastSavedBar || !lastSavedText) return;
-    lastSavedText.innerHTML = `✅ آخر فاتورة: <strong style="color:#FFF;font-family:monospace;font-size:15px;">${invoiceService.invNo(inv)}</strong> للعميل <strong>${inv.customerName}</strong> (${inv.carInfo}) بمبلغ <strong>${inv.netTotal} ج.م</strong>`;
+    lastSavedText.innerHTML = `✅ آخر فاتورة: <strong style="color:#FFF;font-family:monospace;font-size:15px;">${invoiceService.invNo(inv)}</strong> للعميل <strong>${inv.customerName}</strong> (${inv.carInfo}) ${inv.paidByHaj ? `<strong>${HAJ_PAID_TEXT}</strong>` : `بمبلغ <strong>${inv.netTotal} ج.م</strong>`}`;
     lastSavedBar.style.display = 'flex';
     this.updateTodayInvoicesBadge(container);
   },
@@ -2045,7 +2077,8 @@ export const cashierView = {
     const subTotal = d.services.reduce((s, x) => s + (Number(x.price) || 0), 0) + d.parts.reduce((s, p) => s + (Number(p.totalPrice) || 0), 0);
     const discountAmount = Number(d.discountValue) || 0;
     const netTotal = Math.max(0, subTotal - discountAmount);
-    const cash = Number(d.cashAmount) || 0, vodafone = Number(d.vodafoneCashAmount) || 0, insta = Number(d.instaPayAmount) || 0;
+    const haj = Boolean(d.paidByHaj), hajAmount = haj ? netTotal : 0;
+    const cash = haj ? 0 : Number(d.cashAmount) || 0, vodafone = haj ? 0 : Number(d.vodafoneCashAmount) || 0, insta = haj ? 0 : Number(d.instaPayAmount) || 0;
     const totalPaid = cash + vodafone + insta;
     const brand = container.querySelector('#cashierCarBrand')?.value.trim() || d.car.brand || '';
     const model = container.querySelector('#cashierCarModel')?.value.trim() || d.car.model || '';
@@ -2059,7 +2092,8 @@ export const cashierView = {
       services: d.services, parts: d.parts, workers: d.workers.map(w => w.name),
       subTotal, discountAmount, netTotal,
       cashAmount: cash, vodafoneCashAmount: vodafone, instaPayAmount: insta,
-      totalPaid, remainingBalance: Math.max(0, netTotal - totalPaid), payments: [],
+      totalPaid, remainingBalance: Math.max(0, netTotal - totalPaid - hajAmount), payments: [],
+      paidByHaj: haj, hajAmount,
       date: this.invoiceDateIso()
     };
   },

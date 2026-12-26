@@ -4,6 +4,7 @@
  * - الإيراد = الفلوس اللي اتحصلت فعلاً في الفترة (الآجل مش بيتحسب إيراد لحد ما يتسدد،
  *   ولما يتسدد بيدخل في إيراد يوم السداد).
  * - الآجل = المتبقي على العملاء من كل الفواتير لحد دلوقتي.
+ * - على حساب الحاج = فواتير الحاج سددها: خانة لوحدها، مش داخلة في المحصّل ولا الكاش ولا الصافي ولا الآجل.
  * - المصروفات = أي فلوس طلعت من المركز (عمالة، قطع غيار، دليفري، أخرى) وبتتخصم من الصافي.
  */
 
@@ -177,6 +178,10 @@ export const financeService = {
     const discounts = periodInvoices.reduce((s, i) => s + num(i.discountAmount), 0);
     const newCredit = periodInvoices.reduce((s, i) => s + num(i.remainingBalance), 0);
 
+    // فواتير على حساب الحاج (برّه الدرج)
+    const hajInvoices = periodInvoices.filter(i => i.paidByHaj);
+    const hajTotal = hajInvoices.reduce((s, i) => s + num(i.hajAmount), 0);
+
     // الآجل المستحق على العملاء لحد دلوقتي (كل الفواتير)
     const debtors = new Map();
     for (const inv of invoices) {
@@ -231,7 +236,7 @@ export const financeService = {
       range,
       invoicesCount: periodInvoices.length,
       invoices: periodInvoices,
-      salesTotal, discounts, newCredit,
+      salesTotal, discounts, newCredit, hajTotal, hajCount: hajInvoices.length,
       collected, collectedTotal, collectedOldDebt, debtCollections,
       expenses, spent, byCategory, expensesTotal,
       net: {
