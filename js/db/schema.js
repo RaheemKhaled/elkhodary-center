@@ -60,7 +60,8 @@ export const SCHEMA_DOCS = {
       { name: 'date', label: 'التاريخ والوقت', type: 'datetime' },
       { name: 'problem', label: 'المشكلة والشكوى', type: 'string' },
       { name: 'diagnosis', label: 'تشخيص المشكلة', type: 'string' },
-      { name: 'futureNeeds', label: 'احتياجات مستقبلية', type: 'string' },
+      { name: 'futureNeeds', label: 'احتياجات مستقبلية', type: 'string' }, // أكتر من نقطة: كل سطر بيبدأ بـ "• "
+      { name: 'suspensionReport', label: 'تقرير العفشة { fixed: [], notFixed: [] }', type: 'json' },
       { name: 'followUp', label: 'متابعة الصيانة', type: 'string' },
       { name: 'workers', label: 'العمالة المشاركة', type: 'array' }, // أسماء أو أكواد العمال
       

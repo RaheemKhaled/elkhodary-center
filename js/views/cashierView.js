@@ -16,6 +16,8 @@ import { syncEngine } from '../sync/syncEngine.js';
 import { authService } from '../services/authService.js';
 import { EgyptianPlatePicker } from '../components/platePicker.js?v=21';
 import { toast } from '../components/toast.js';
+import { mountBulletList, parseBullets, bulletsToText } from '../components/bulletList.js';
+import { showSuspensionReportModal } from '../components/suspensionReportModal.js';
 import { HAJ_PAID_TEXT } from '../services/whatsappService.js';
 
 
@@ -62,6 +64,7 @@ export const cashierView = {
       customerNotes: '',
       satisfaction: '',
       suspensionNote: '',
+      suspensionReport: null,
       services: [],
       parts: [],
       workers: [],
@@ -188,9 +191,9 @@ export const cashierView = {
                 ${this.suggest.topProblems.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">${this.suggest.topProblems.map(t => `<button type="button" class="btn btn-secondary quick-problem" data-text="${t.replace(/"/g, '&quot;')}" style="font-size:11.5px;min-height:26px;height:26px;padding:0 8px;border-radius:13px;">${t}</button>`).join('')}</div>` : ''}
               </div>
               <div>
-                <label class="form-label" for="cashierNextService" style="font-size:13px;margin-bottom:3px;color:var(--text-secondary);">توصية الصيانة القادمة + 📅 تاريخ المتابعة (هيوصلك إيميل في اليوم ده):</label>
-                <div style="display:flex;gap:6px;">
-                  <input type="text" id="cashierNextService" class="form-control" list="dlNextService" autocomplete="off" placeholder="تغيير تيل بعد 5000 كم..." style="min-height:38px;font-size:13px;flex:1;">
+                <label class="form-label" style="font-size:13px;margin-bottom:3px;color:var(--text-secondary);">التوصيات والصيانة القادمة (كل نقطة في سطر) + 📅 تاريخ المتابعة (هيوصلك إيميل في اليوم ده):</label>
+                <div style="display:flex;gap:6px;align-items:flex-start;">
+                  <div id="cashierNextService" style="flex:1;min-width:0;"></div>
                   <input type="date" id="cashierFollowUpDate" class="form-control" min="${this.todayLocal()}" title="يوم المتابعة: هيوصلك إيميل يفكرك بالعميل" style="min-height:38px;width:150px;font-size:13px;direction:ltr;">
                 </div>
               </div>
@@ -327,6 +330,8 @@ export const cashierView = {
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                     <span>أعمال العفشة (تقديري)</span>
                   </div>
+                  <button type="button" class="btn btn-secondary" id="btnSuspensionReport" title="اللي أمكن صيانته واللي منفعش: بيظهر في أول صفحة قبل الفاتورة"
+                    style="font-size:12px;font-weight:800;min-height:28px;height:28px;padding:0 10px;border-radius:6px;white-space:nowrap;"></button>
                 </div>
                 <div style="display:flex;gap:5px;align-items:center;">
                   <input type="text" id="cashierSuspensionDesc" list="dlSuspension" autocomplete="off" class="form-control"
@@ -623,7 +628,18 @@ export const cashierView = {
 
     // 3. حقول المشكلة والصيانة القادمة
     container.querySelector('#cashierCarProblem')?.addEventListener('input', e => { this.currentData.carProblem = e.target.value.trim(); });
-    container.querySelector('#cashierNextService')?.addEventListener('input', e => { this.currentData.nextService = e.target.value.trim(); });
+    this.nextServiceList = mountBulletList(container.querySelector('#cashierNextService'), {
+      listId: 'dlNextService', placeholder: 'تغيير تيل بعد 5000 كم...',
+      onChange: (items) => { this.currentData.nextService = bulletsToText(items); }
+    });
+    container.querySelector('#btnSuspensionReport')?.addEventListener('click', () => {
+      showSuspensionReportModal(this.currentData.suspensionReport, (report) => {
+        this.currentData.suspensionReport = report;
+        this.paintSuspensionReport(container);
+        this.saveActiveTicket();
+      });
+    });
+    this.paintSuspensionReport(container);
     container.querySelector('#cashierFollowUpDate')?.addEventListener('change', e => { this.currentData.followUpDate = e.target.value; });
     container.querySelector('#cashierCustomerNotes')?.addEventListener('input', e => { this.currentData.customerNotes = e.target.value; });
     container.querySelectorAll('.sat-chip').forEach(chip => chip.addEventListener('click', () => {
@@ -1600,6 +1616,7 @@ export const cashierView = {
       plateLetters: plateVal.letters, plateNumbers: plateVal.numbers, plateFull: plateVal.plateFull,
       problem: this.currentData.carProblem || 'صيانة وضبط دوري',
       futureNeeds: this.currentData.nextService || '',
+      suspensionReport: this.currentData.suspensionReport || null,
       followUpDate: this.currentData.followUpDate || '',
       satisfaction: this.currentData.satisfaction || '',
       suspensionNote: this.currentData.services.filter(x => x.category === 'suspension').map(x => x.customNote || x.name).filter(Boolean).join(' | '),
@@ -1628,7 +1645,7 @@ export const cashierView = {
       for (const p of String(invoiceRecord.problem || '').split('،')) {
         if (p.trim() && p.trim() !== 'صيانة وضبط دوري') await suggestionService.recordUse('problem', p);
       }
-      if (invoiceRecord.futureNeeds) await suggestionService.recordUse('nextService', invoiceRecord.futureNeeds);
+      for (const t of parseBullets(invoiceRecord.futureNeeds)) await suggestionService.recordUse('nextService', t);
       for (const x of invoiceRecord.services.filter(x => x.category === 'suspension')) {
         await suggestionService.recordUse('suspension', x.customNote || String(x.name || '').replace(/^صيانة عفشة:\s*/, ''));
       }
@@ -2020,7 +2037,8 @@ export const cashierView = {
     this.platePicker?.setValues(d.car?.plateLetters || '', d.car?.plateNumbers || '', d.car?.plateType || 'private');
     this.currentData = JSON.parse(JSON.stringify(snap)); // setValues بيحدّث البيانات: نرجّع النسخة المحفوظة زي ما هي
     set('cashierCarProblem', this.currentData.carProblem);
-    set('cashierNextService', this.currentData.nextService);
+    this.nextServiceList?.set(parseBullets(this.currentData.nextService));
+    this.paintSuspensionReport(container);
     set('cashierFollowUpDate', this.currentData.followUpDate);
     set('cashierCustomerNotes', this.currentData.customerNotes);
     this.paintSatisfaction(container);
@@ -2066,6 +2084,17 @@ export const cashierView = {
     }));
   },
 
+  // زرار تقرير العفشة: بيوضح لو فيه تقرير مكتوب وعدد نقطه
+  paintSuspensionReport(container) {
+    const btn = container.querySelector('#btnSuspensionReport');
+    if (!btn) return;
+    const r = this.currentData.suspensionReport;
+    btn.textContent = r ? `📋 تقرير العفشة: ✅ ${r.fixed.length} | ❌ ${r.notFixed.length}` : '📋 تقرير العفشة';
+    btn.style.background = r ? '#7C3AED' : '';
+    btn.style.borderColor = r ? '#A78BFA' : '';
+    btn.style.color = r ? '#fff' : '';
+  },
+
   paintSatisfaction(container) {
     container.querySelectorAll('.sat-chip').forEach(chip => {
       const on = chip.dataset.sat === this.currentData.satisfaction;
@@ -2093,7 +2122,7 @@ export const cashierView = {
       customerPhone: d.customer.phone || container.querySelector('#cashierPhoneInput')?.value.trim() || '',
       carInfo: `${brand} ${model}`.trim(),
       plateLetters: plate.letters || '', plateNumbers: plate.numbers || '', plateFull: plate.plateFull || '',
-      problem: d.carProblem || '', futureNeeds: d.nextService || '',
+      problem: d.carProblem || '', futureNeeds: d.nextService || '', suspensionReport: d.suspensionReport || null,
       services: d.services, parts: d.parts, workers: d.workers.map(w => w.name),
       subTotal, discountAmount, netTotal,
       cashAmount: cash, vodafoneCashAmount: vodafone, instaPayAmount: insta,

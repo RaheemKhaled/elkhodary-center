@@ -877,3 +877,25 @@
 .dup-empty { text-align: center; padding: 50px; font-size: 20px; font-weight: 800; color: #34D399; }
 .dup-foot { display: flex; justify-content: space-between; align-items: center; gap: 14px; border-top: 1px solid rgba(255, 255, 255, 0.14); padding-top: 14px; font-size: 17px; color: #fff; }
 .dup-foot .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ===== الكتابة بالنقط + تقرير العفشة ===== */
+.bullet-rows { display: flex; flex-direction: column; gap: 4px; }
+.bullet-row { display: flex; align-items: center; gap: 6px; }
+.bullet-row .form-control { flex: 1; min-width: 0; min-height: 38px; height: 38px; font-size: 13.5px; padding: 0 10px; }
+.bullet-dot { color: #60A5FA; font-size: 20px; line-height: 1; }
+.bullet-del, .bullet-add { background: none; border: 0; cursor: pointer; font-family: inherit; }
+.bullet-del { color: var(--text-muted); font-size: 13px; padding: 6px; }
+.bullet-del:hover { color: #F87171; }
+.bullet-add { color: #60A5FA; font-size: 12.5px; font-weight: 700; padding: 4px 16px; }
+.modal-content.sr-modal { max-width: 460px; width: 94vw; padding: 14px 16px; border-width: 1px; }
+.sr-title { font-size: 16px; font-weight: 900; margin-bottom: 10px; }
+.sr-title small { font-size: 12px; font-weight: 600; color: var(--text-muted); margin-inline-start: 6px; }
+.sr-grid { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; }
+.sr-box { border-inline-start: 3px solid; padding-inline-start: 10px; }
+.sr-box h3 { font-size: 13.5px; font-weight: 800; margin: 0 0 4px; }
+.sr-ok { border-color: #059669; } .sr-ok h3 { color: #34D399; }
+.sr-no { border-color: #DC2626; } .sr-no h3 { color: #F87171; }
+.sr-modal .bullet-row .form-control { min-height: 34px; height: 34px; border-width: 1px; }
+.sr-modal .bullet-add { padding-block: 2px; }
+.sr-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+.sr-actions .btn { min-height: 36px; height: 36px; padding: 0 22px; font-size: 14px; }

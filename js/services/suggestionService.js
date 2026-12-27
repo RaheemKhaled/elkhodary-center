@@ -6,6 +6,7 @@
  */
 
 import { db } from '../db/indexeddb.js';
+import { parseBullets } from '../components/bulletList.js';
 
 export const SUGGESTION_KINDS = {
   problem: { label: 'شكاوي العميل' },
@@ -84,7 +85,7 @@ export const suggestionService = {
     };
     for (const inv of invoices) {
       String(inv.problem || '').split('،').forEach(p => bump('problem', p));
-      bump('nextService', inv.futureNeeds);
+      parseBullets(inv.futureNeeds).forEach(t => bump('nextService', t));
       (inv.services || []).filter(s => s.category === 'suspension')
         .forEach(s => bump('suspension', s.customNote || String(s.name || '').replace(/^صيانة عفشة:\s*/, '')));
     }

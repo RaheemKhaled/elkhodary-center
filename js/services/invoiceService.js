@@ -14,6 +14,7 @@ import { inventoryService } from './inventoryService.js';
 import { customerService, SATISFACTION } from './customerService.js';
 import { whatsappService, HAJ_PAID_TEXT } from './whatsappService.js';
 import { fontService } from './fontService.js';
+import { parseBullets } from '../components/bulletList.js';
 
 // الكمية/سعر الوحدة/الإجمالي لكل بند في الفاتورة
 // الخدمات اللي ليها عدد (ترصيص، كاوتش) بتطلع بعددها، والباقي (زوايا، عفشة، مخرطة...) بيطلع "-"
@@ -907,8 +908,8 @@ export const invoiceService = {
       <div class="ftr-in"><span>شكراً لثقتكم — نتمنى لكم قيادة آمنة</span><span>${esc(centerName)}${meta.centerPhone ? ` | <span dir="ltr">${esc(meta.centerPhone)}</span>` : ''}</span></div>
       <div class="band2"></div>`;
 
-    const body = `
-      ${draft ? `<div class="draft-note"><b>معاينة فقط — مش فاتورة نهائية</b><span>العربية جاري الانتهاء من الشغل فيها، و${haj ? 'البنود' : 'البنود والأسعار'} ممكن تتغير لحد التسليم.</span></div>` : ''}
+    const draftNote = draft ? `<div class="draft-note"><b>معاينة فقط — مش فاتورة نهائية</b><span>العربية جاري الانتهاء من الشغل فيها، و${haj ? 'البنود' : 'البنود والأسعار'} ممكن تتغير لحد التسليم.</span></div>` : '';
+    const customerStrip = `
       <div class="strip">
         <div class="cell"><div class="l">العميل</div><div class="v">${esc(invoice.customerName)}</div></div>
         <div class="cell"><div class="l">التليفون</div><div class="v" dir="ltr" style="text-align:right">${esc(invoice.customerPhone)}</div></div>
@@ -916,14 +917,29 @@ export const invoiceService = {
         <div class="cell"><div class="l">النمرة</div>
           ${hasPlate ? `<div class="plate"><div class="top"><span>مصر</span><span>EGYPT</span></div><div class="body"><span>${esc(invoice.plateLetters || '')}</span><span class="sep"></span><span dir="ltr">${esc(invoice.plateNumbers || '')}</span></div></div>` : '<div class="v">-</div>'}
         </div>
-      </div>
+      </div>`;
 
-      ${(invoice.problem || invoice.futureNeeds || workers) ? `
+    // تقرير العفشة: صفحة لوحده قبل الفاتورة (لو اتكتب)
+    const fixed = invoice.suspensionReport?.fixed || [], notFixed = invoice.suspensionReport?.notFixed || [];
+    const bullets = (items) => `<ul class="bul">${items.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
+    const reportPage = (fixed.length || notFixed.length) ? `
+      ${draftNote}
+      <h2 class="rep-title">تقرير حالة العفشة</h2>
+      ${customerStrip}
+      ${fixed.length ? `<div class="rep-box ok"><h3>أمكن صيانته (${fixed.length})</h3>${bullets(fixed)}</div>` : ''}
+      ${notFixed.length ? `<div class="rep-box no"><h3>لم يمكن صيانته (${notFixed.length})</h3>${bullets(notFixed)}</div>` : ''}` : '';
+
+    const recs = parseBullets(invoice.futureNeeds);
+    const body = `
+      ${draftNote}
+      ${customerStrip}
+
+      ${(invoice.problem || workers) ? `
       <div class="chips">
         ${invoice.problem ? `<div class="chip"><b>الشكوى:</b> ${esc(invoice.problem)}</div>` : ''}
-        ${invoice.futureNeeds ? `<div class="chip"><b>الصيانة القادمة:</b> ${esc(invoice.futureNeeds)}</div>` : ''}
         ${workers ? `<div class="chip"><b>الفنيين:</b> ${esc(workers)}</div>` : ''}
       </div>` : ''}
+      ${recs.length ? `<div class="recs"><h4>التوصيات والصيانة القادمة</h4>${bullets(recs)}</div>` : ''}
 
       <table class="items">
         <thead><tr><th class="c" style="width:7%">م</th><th>البيان</th><th class="c" style="width:13%">النوع</th><th class="c" style="width:10%">الكمية</th>${haj ? '' : '<th class="num" style="width:15%">سعر الوحدة</th><th class="num" style="width:15%">الإجمالي</th>'}</tr></thead>
@@ -988,7 +1004,8 @@ export const invoiceService = {
   .inv .d { font-size: 12px; color: var(--muted); padding: 0 8px 6px; }
   .contact { display: flex; justify-content: space-between; margin: 4mm 12mm 0; padding: 2.5mm 4mm; background: var(--sky); border-radius: 10px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
 
-  .content { padding: 5mm 12mm 0; }
+  .page > thead td { padding-bottom: 5mm; } /* المسافة تحت الهيدر في كل صفحة */
+  .content { padding: 0 12mm; }
   .strip { display: grid; grid-template-columns: 1.2fr 1fr 1fr auto; border: 1.5px solid var(--line); border-radius: 14px; overflow: hidden; }
   .cell { padding: 3mm 4mm; border-left: 1px solid var(--line); }
   .cell:last-child { border-left: 0; }
@@ -1024,6 +1041,18 @@ export const invoiceService = {
   .net { display: flex; justify-content: space-between; align-items: center; background: linear-gradient(135deg, var(--navy), var(--blue)); color: #fff; border-radius: 12px; padding: 3mm 4.5mm; margin-top: 2mm; }
   .net span { font-size: 14px; font-weight: 700; } .net b { font-size: 24px; font-weight: 900; }
   .status { margin-top: 2.5mm; text-align: center; font-weight: 900; font-size: 13px; border-radius: 10px; padding: 1.5mm; }
+  .bul { list-style: none; } .bul li { position: relative; padding: 1mm 5mm 1mm 0; font-weight: 700; line-height: 1.7; page-break-inside: avoid; overflow-wrap: anywhere; }
+  .bul li::before { content: ''; position: absolute; right: 0; top: calc(1mm + .62em); width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .recs { margin-top: 4mm; background: var(--sky); border: 1.5px solid #BFD3F5; border-radius: 14px; padding: 3mm 4.5mm; font-size: 13.5px; }
+  .recs h4 { font-size: 13.5px; color: var(--blue); font-weight: 900; margin-bottom: 1mm; }
+  .rep-title { text-align: center; font-size: 22px; font-weight: 900; color: var(--navy); margin-bottom: 4mm; }
+  .rep-box { margin-top: 5mm; border: 1.5px solid; border-radius: 14px; overflow: hidden; font-size: 15px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .rep-box h3 { font-size: 16px; font-weight: 900; color: #fff; padding: 2mm 4.5mm; page-break-after: avoid; } .rep-box .bul { padding: 3mm 4.5mm; }
+  .rep-box .bul li::before { background: var(--dot); }
+  .rep-box.ok { border-color: var(--green); --dot: var(--green); } .rep-box.ok h3 { background: var(--green); }
+  .rep-box.no { border-color: var(--red); --dot: var(--red); } .rep-box.no h3 { background: var(--red); }
+  @media screen { .rep-row > td { padding-bottom: 8mm !important; border-bottom: 3px dashed var(--line); } .rep-row + tr .content { padding-top: 8mm; } }
+  @media print { .rep-row { break-after: page; page-break-after: always; } .sheet::before { position: fixed !important; } }
   .draft-note { margin-bottom: 4mm; text-align: center; background: #FFFBEB; border: 2px dashed #B45309; border-radius: 14px; padding: 3mm 4mm; color: #92400E; }
   .draft-note b { display: block; font-size: 19px; font-weight: 900; } .draft-note span { font-size: 14px; font-weight: 700; }
   .st-draft { background: #FEF3C7; color: #92400E; }
@@ -1060,7 +1089,7 @@ export const invoiceService = {
     <table class="page">
       <thead><tr><td>${header}</td></tr></thead>
       <tfoot><tr><td><div class="ftr-space"></div></td></tr></tfoot>
-      <tbody><tr><td><div class="content">${body}</div><div class="screen-ftr">${footer}</div></td></tr></tbody>
+      <tbody>${reportPage ? `<tr class="rep-row"><td><div class="content">${reportPage}</div></td></tr>` : ''}<tr><td><div class="content">${body}</div><div class="screen-ftr">${footer}</div></td></tr></tbody>
     </table>
   </div>
   <div class="ftr-wrap">${footer}</div>
@@ -1646,7 +1675,7 @@ export const invoiceService = {
                 <span style="font-size: 13px; color: var(--text-muted);">${d.toLocaleDateString('ar-EG')} ${d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span>
                 ${i._remote ? '<span class="badge" style="font-size:11px;background:rgba(16,185,129,0.15);color:#6EE7B7;">من Google Sheets</span>' : ''}
                 ${i.satisfaction && SATISFACTION[i.satisfaction] ? `<span title="${SATISFACTION[i.satisfaction].label}" style="font-size: 18px;">${SATISFACTION[i.satisfaction].icon}</span>` : ''}
-                ${i.followUpDate ? `<span style="font-size: 12px; color: #FBBF24;">📅 متابعة ${i.followUpDate}${i.futureNeeds ? ` — ${i.futureNeeds}` : ''}</span>` : ''}
+                ${i.followUpDate ? `<span style="font-size: 12px; color: #FBBF24;">📅 متابعة ${i.followUpDate}${i.futureNeeds ? ` — ${escHtml(parseBullets(i.futureNeeds).join('، '))}` : ''}</span>` : ''}
               </div>
               <div style="font-size: 14px; color: var(--text-secondary);">🚗 ${i.carInfo || ''} ${i.plateFull ? `| <span style="color:#FBBF24;font-weight:700;">[ ${i.plateFull} ]</span>` : ''}</div>
               ${services ? `<div style="font-size: 13px; color: var(--text-muted);">🔧 ${services}</div>` : ''}
