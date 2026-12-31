@@ -1746,6 +1746,7 @@ export const invoiceService = {
       .sort((a, b) => new Date(b.date || b.createdAt || 0) - new Date(a.date || a.createdAt || 0));
     const isDesktop = this.isDesktop();
     const isManager = authService.isManager();
+    const allExpenses = isManager ? await db.getAll('expenses') : [];
 
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay active';
@@ -1871,14 +1872,20 @@ export const invoiceService = {
       });
 
       const sum = (k) => filtered.reduce((s, i) => s + (Number(i[k]) || 0), 0);
-      const card = (label, value, color) => `
+      const card = (label, value, color, note = '') => `
         <div style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; padding: 6px 10px; text-align: center;">
           <div style="font-size: 12px; color: var(--text-muted);">${label}</div>
           <div style="font-size: 17px; font-weight: 900; color: ${color};">${value}</div>
+          ${note ? `<div style="font-size: 11.5px; color: var(--text-muted);">${note}</div>` : ''}
         </div>`;
       if (isManager) {
+        // الصافي = المحصّل - مصاريف نفس الفترة. مع البحث مش بيظهر: المصاريف للمركز كله مش لعميل معين
+        const spent = allExpenses.filter(e => financeService.inRange(e.date, { from, to })).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+        const net = sum('totalPaid') - spent;
         summaryEl.innerHTML = card('عدد الفواتير', filtered.length, '#60A5FA') + card('الإجمالي', money(sum('netTotal')), '#34D399')
-          + card('المحصّل', money(sum('totalPaid')), '#A7F3D0') + card('المتبقي', money(sum('remainingBalance')), '#F87171')
+          + card('المحصّل', money(sum('totalPaid')), '#A7F3D0')
+          + (q ? '' : card('الصافي', money(net), net < 0 ? '#F87171' : '#34D399', `بعد خصم مصاريف ${money(spent)}`))
+          + card('المتبقي', money(sum('remainingBalance')), '#F87171')
           + (sum('hajAmount') > 0 ? card('على حساب الحاج', money(sum('hajAmount')), '#2DD4BF') : '');
       } else {
         // الكاشير مش بيشوف أي إجماليات أو إحصائيات (الأرقام مش موجودة أصلاً في الشاشة)
@@ -1887,7 +1894,7 @@ export const invoiceService = {
             <div style="font-size: 12px; color: var(--text-muted);">${label}</div>
             <div style="font-size: 17px; font-weight: 900; color: var(--text-muted); filter: blur(6px); user-select: none;">00,000 ج.م</div>
           </div>`;
-        summaryEl.innerHTML = locked('عدد الفواتير') + locked('الإجمالي') + locked('المحصّل') + locked('المتبقي')
+        summaryEl.innerHTML = locked('عدد الفواتير') + locked('الإجمالي') + locked('المحصّل') + locked('الصافي') + locked('المتبقي')
           + `<div style="grid-column: 1 / -1; text-align: center; font-size: 12.5px; color: var(--text-muted);">🔒 الإجماليات والإحصائيات للمدير بس</div>`;
       }
 

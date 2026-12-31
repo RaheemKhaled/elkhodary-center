@@ -4,7 +4,7 @@
  * تضمن تحميل أحدث التعديلات فوراً وتعمل بكفاءة تامة عند انقطاع الاتصال
  */
 
-const CACHE_NAME = 'almarkaz-cache-v47';
+const CACHE_NAME = 'almarkaz-cache-v48';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
