@@ -894,7 +894,7 @@ export const invoiceService = {
       <div class="hdr">
         <div class="brand">
           ${meta.logos?.khodary ? `<img src="${meta.logos.khodary}" alt="">` : ''}
-          <div class="name">${esc(centerName)} <span>(${esc(centerServices)})</span></div>
+          <div class="name">${meta.logos?.khodary ? '' : `${esc(centerName)} — `}<span>${esc(centerServices)}</span></div>
         </div>
         <div class="inv">
           <div class="t">${draft ? 'معاينة فاتورة' : 'فاتورة صيانة'}</div>
@@ -980,7 +980,7 @@ export const invoiceService = {
 <title>${draft ? 'معاينة فاتورة' : `فاتورة ${esc(invNo(invoice))}`} - ${esc(invoice.customerName)}</title>
 <style>
   ${fontService.css()}
-  :root { --navy: #0F2A4A; --blue: #1D4ED8; --sky: #EEF4FF; --line: #D8E1EE; --muted: #5B6B80; --green: #047857; --red: #B91C1C; }
+  :root { --navy: #3654A5; --blue: #3654A5; --amber: #FFB423; --sky: #F2F9FB; --line: #D5DFEE; --muted: #5B6B80; --green: #047857; --red: #B91C1C; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: #E2E8F0; }
   body { font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; color: #0F172A; direction: rtl; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -992,10 +992,10 @@ export const invoiceService = {
   .page > thead td, .page > tfoot td, .page > tbody > tr > td { padding: 0; }
   .pad { padding: 0 12mm; }
 
-  .band { height: 6mm; background: linear-gradient(90deg, var(--blue), var(--navy)); }
+  .band { height: 6mm; background: linear-gradient(100deg, var(--amber) 0 22%, var(--blue) 22%); }
   .hdr { display: flex; justify-content: space-between; align-items: center; gap: 10mm; padding: 6mm 12mm 0; }
   .brand { display: flex; flex-direction: column; gap: 2mm; min-width: 0; }
-  .brand img { height: 21mm; width: auto; align-self: flex-start; }
+  .brand img { height: 25mm; width: auto; align-self: flex-start; }
   .brand .name { font-size: 15px; font-weight: 900; color: var(--navy); }
   .brand .name span { color: var(--blue); font-weight: 800; }
   .inv { min-width: 62mm; border: 2px solid var(--navy); border-radius: 14px; overflow: hidden; text-align: center; flex-shrink: 0; }
@@ -1027,7 +1027,7 @@ export const invoiceService = {
   table.items tr { page-break-inside: avoid; }
   .c { text-align: center !important; } .num { text-align: left !important; font-weight: 800; white-space: nowrap; }
   .tag { display: inline-block; font-size: 11px; font-weight: 800; border-radius: 10px; padding: 1px 9px; }
-  .tag.s { background: #E0EAFF; color: var(--blue); } .tag.p { background: #DCFCE7; color: var(--green); }
+  .tag.s { background: #E4EAF7; color: var(--blue); } .tag.p { background: #DCFCE7; color: var(--green); }
   .sub { font-size: 11px; color: var(--muted); }
 
   .bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin-top: 5mm; page-break-inside: avoid; }
@@ -1038,12 +1038,13 @@ export const invoiceService = {
   .row.total { border-top: 1px dashed var(--line); margin-top: 1mm; padding-top: 2mm; }
   .due { color: var(--red); }
   .pay-hist { margin-top: 1.5mm; font-size: 11px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 1.5mm; }
-  .net { display: flex; justify-content: space-between; align-items: center; background: linear-gradient(135deg, var(--navy), var(--blue)); color: #fff; border-radius: 12px; padding: 3mm 4.5mm; margin-top: 2mm; }
-  .net span { font-size: 14px; font-weight: 700; } .net b { font-size: 24px; font-weight: 900; }
+  .net { display: flex; justify-content: space-between; align-items: center; background: var(--blue); color: #fff; border-radius: 12px; padding: 3mm 4.5mm; margin-top: 2mm; }
+  .net span { font-size: 14px; font-weight: 700; } .net b { font-size: 24px; font-weight: 900; color: var(--amber); }
   .status { margin-top: 2.5mm; text-align: center; font-weight: 900; font-size: 13px; border-radius: 10px; padding: 1.5mm; }
   .bul { list-style: none; } .bul li { position: relative; padding: 1mm 5mm 1mm 0; font-weight: 700; line-height: 1.7; page-break-inside: avoid; overflow-wrap: anywhere; }
   .bul li::before { content: ''; position: absolute; right: 0; top: calc(1mm + .62em); width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-  .recs { margin-top: 4mm; background: var(--sky); border: 1.5px solid #BFD3F5; border-radius: 14px; padding: 3mm 4.5mm; font-size: 13.5px; }
+  .recs { margin-top: 4mm; background: var(--sky); border: 1.5px solid #C6D3EC; border-radius: 14px; padding: 3mm 4.5mm; font-size: 13.5px; }
+  .recs .bul li::before { background: var(--amber); }
   .recs h4 { font-size: 13.5px; color: var(--blue); font-weight: 900; margin-bottom: 1mm; }
   .rep-title { text-align: center; font-size: 22px; font-weight: 900; color: var(--navy); margin-bottom: 4mm; }
   .rep-box { margin-top: 5mm; border: 1.5px solid; border-radius: 14px; overflow: hidden; font-size: 15px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
@@ -1060,11 +1061,11 @@ export const invoiceService = {
   .haj-paid { margin-top: 5mm; text-align: center; font-size: 22px; font-weight: 900; color: var(--green); background: #ECFDF5; border: 2px solid var(--green); border-radius: 14px; padding: 5mm; page-break-inside: avoid; }
   .st-paid { background: #D1FAE5; color: var(--green); } .st-due { background: #FEE2E2; color: var(--red); }
 
-  .warranty { margin-top: 5mm; font-size: 11.5px; color: var(--muted); line-height: 1.8; border-right: 3px solid var(--blue); padding-right: 3mm; page-break-inside: avoid; }
+  .warranty { margin-top: 5mm; font-size: 11.5px; color: var(--muted); line-height: 1.8; border-right: 3px solid var(--amber); padding-right: 3mm; page-break-inside: avoid; }
   .warranty b { color: var(--navy); }
 
   .ftr-in { display: flex; justify-content: space-between; padding: 3mm 12mm; font-size: 11.5px; color: var(--muted); border-top: 1px solid var(--line); }
-  .band2 { height: 3mm; background: linear-gradient(90deg, var(--navy), var(--blue)); }
+  .band2 { height: 3mm; background: linear-gradient(100deg, var(--amber) 0 22%, var(--blue) 22%); }
   .ftr-space { height: 16mm; }
   .screen-ftr { margin-top: 10mm; }
 
